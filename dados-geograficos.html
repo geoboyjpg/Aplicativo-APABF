@@ -13,6 +13,7 @@
         <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
         <script src="Zoneamento%20APABF/js/L.Control.Locate.min.js" defer></script>
         <script src="camadas-geograficas.js" defer></script>
+        <script src="dados-geograficos-catalogo.js" defer></script>
         <script src="dados-geograficos.js" defer></script>
     </head>
     <body>
@@ -91,9 +92,13 @@
                     </button>
                 </div>
                 <div class="geo-download-content">
-                    <p id="geo-download-empty" class="geo-download-empty" role="status">Selecione pelo menos uma camada para baixar.</p>
-                    <div id="geo-download-layers" class="geo-download-layers"></div>
-                    <button id="geo-download-selected" class="geo-download-button geo-download-selected" type="button">Baixar selecionados</button>
+                    <p id="geo-download-catalog-status" class="geo-catalog-status geo-download-catalog-status" role="status" aria-live="polite">
+                        <span class="geo-catalog-spinner" aria-hidden="true"></span>
+                        Consultando catálogo de dados…
+                    </p>
+                    <p id="geo-download-catalog-meta" class="geo-download-catalog-meta" hidden></p>
+                    <div id="geo-download-categories" class="geo-download-categories"></div>
+                    <button id="geo-download-selected" class="geo-download-button geo-download-selected" type="button" disabled>Baixar selecionados</button>
                     <p id="geo-download-status" class="geo-download-status" role="status" aria-live="polite"></p>
                 </div>
             </dialog>

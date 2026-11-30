@@ -277,6 +277,11 @@ body {
     cursor: not-allowed;
 }
 
+.geo-download-button[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .geo-download-dialog {
     width: min(640px, calc(100vw - 32px));
     max-width: calc(100vw - 32px);
@@ -332,71 +337,128 @@ body {
     overscroll-behavior: contain;
 }
 
-.geo-download-empty {
-    margin: 0;
+.geo-download-catalog-status[hidden],
+.geo-download-catalog-meta[hidden] {
+    display: none;
+}
+
+.geo-download-catalog-status {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 12px;
     padding: 12px;
-    color: var(--geo-muted);
     background: #f6faf9;
     border: 1px solid var(--geo-border);
     border-radius: 9px;
 }
 
-.geo-download-empty[hidden],
-.geo-download-layers[hidden] {
-    display: none;
+.geo-catalog-spinner {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    border: 2px solid #cbe7e1;
+    border-top-color: var(--geo-green);
+    border-radius: 50%;
+    animation: geo-spinner 0.8s linear infinite;
 }
 
-.geo-download-layers {
+@keyframes geo-spinner {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.geo-download-catalog-meta {
+    margin: 0 0 12px;
+    color: var(--geo-muted);
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+.geo-download-categories {
     display: grid;
-    gap: 12px;
+    gap: 18px;
+}
+
+.geo-download-category {
+    display: grid;
+    min-width: 0;
+    gap: 9px;
+}
+
+.geo-download-category-title {
+    margin: 0;
+    padding-bottom: 6px;
+    color: var(--geo-green-dark);
+    font-size: 0.97rem;
+    border-bottom: 1px solid var(--geo-border);
+}
+
+.geo-download-category-empty {
+    margin: 0;
+    color: var(--geo-muted);
+    font-size: 0.82rem;
 }
 
 .geo-download-layer {
     display: grid;
     min-width: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 9px 12px;
-    padding: 12px;
+    gap: 7px;
+    padding: 11px;
     background: #f8fbfa;
     border: 1px solid var(--geo-border);
     border-radius: 10px;
 }
 
 .geo-download-layer-title {
-    grid-column: 1 / -1;
     margin: 0;
     color: var(--geo-green-dark);
     font-size: 0.95rem;
 }
 
+.geo-download-layer-table {
+    margin: 0;
+    color: var(--geo-muted);
+    font-size: 0.76rem;
+}
+
 .geo-download-formats {
-    display: flex;
+    display: grid;
     min-width: 0;
-    flex-wrap: wrap;
-    gap: 7px 12px;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 7px;
     margin: 0;
     padding: 0;
     border: 0;
 }
 
 .geo-download-formats legend {
-    width: 100%;
-    margin-bottom: 3px;
+    margin-bottom: 5px;
     color: var(--geo-muted);
     font-size: 0.76rem;
     font-weight: 700;
 }
 
 .geo-download-format {
-    display: inline-flex;
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 5px;
+    gap: 7px;
+}
+
+.geo-download-format-label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
     color: var(--geo-ink);
-    font-size: 0.8rem;
+    font-size: 0.78rem;
 }
 
 .geo-download-format input {
+    flex: 0 0 auto;
     margin: 0;
     accent-color: var(--geo-green);
 }
@@ -405,6 +467,12 @@ body {
     min-width: 92px;
     min-height: 38px;
     padding: 7px 12px;
+    text-decoration: none;
+}
+
+.geo-download-button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .geo-download-selected {
@@ -413,9 +481,8 @@ body {
 }
 
 .geo-download-status {
-    grid-column: 1 / -1;
     min-height: 1em;
-    margin: 0;
+    margin: 7px 0 0;
     color: var(--geo-muted);
     font-size: 0.76rem;
     line-height: 1.35;
@@ -839,14 +906,6 @@ body {
         padding: 10px;
     }
 
-    .geo-download-layer {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .geo-download-status {
-        grid-column: 1;
-    }
-
     .geo-download-button {
         width: 100%;
     }
@@ -931,10 +990,6 @@ body {
 
     .geo-institutional-motto {
         font-size: 0.68rem;
-    }
-
-    .geo-download-format {
-        font-size: 0.74rem;
     }
 
     .leaflet-bottom.leaflet-left .leaflet-control-locate {

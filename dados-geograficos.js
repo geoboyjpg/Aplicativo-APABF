@@ -14,17 +14,13 @@
     var downloadDialog = document.getElementById('geo-download-dialog');
     var downloadOpenButton = document.getElementById('geo-download-open');
     var downloadCloseButton = document.getElementById('geo-download-close');
-    var downloadLayers = document.getElementById('geo-download-layers');
-    var downloadEmpty = document.getElementById('geo-download-empty');
+    var downloadCatalogStatus = document.getElementById('geo-download-catalog-status');
+    var downloadCatalogMeta = document.getElementById('geo-download-catalog-meta');
+    var downloadCategories = document.getElementById('geo-download-categories');
     var downloadSelectedButton = document.getElementById('geo-download-selected');
     var downloadStatus = document.getElementById('geo-download-status');
-    var selectedDownloads = new Set();
-    var downloadFormats = [
-        { key: 'geojson', label: 'GeoJSON' },
-        { key: 'kml', label: 'KML' },
-        { key: 'shapefile', label: 'Shapefile (.zip)' },
-        { key: 'geopackage', label: 'GeoPackage (.gpkg)' }
-    ];
+    var downloadCatalogUrl = 'https://pub-bd10d358eff54c518f29ff3af76f2d55.r2.dev/apabf-dados-geograficos/catalogo.json';
+    var downloadBaseUrl = new URL('.', downloadCatalogUrl).href;
 
     map.createPane('pane_GoogleSatellite');
     map.getPane('pane_GoogleSatellite').style.zIndex = 200;
@@ -55,6 +51,18 @@
         return basename.replace(/[_-]+/g, ' ').replace(/\b\w/g, function (letter) {
             return letter.toLocaleUpperCase('pt-BR');
         });
+    }
+
+    function setDownloadControlDisabled(control, disabled) {
+        if (control.tagName === 'A') {
+            if (disabled) {
+                control.setAttribute('aria-disabled', 'true');
+            } else {
+                control.removeAttribute('aria-disabled');
+            }
+        } else {
+            control.disabled = disabled;
+        }
     }
 
     function describeValue(value) {
@@ -129,37 +137,133 @@
         });
     }
 
-    function downloadFile(state, formatKey) {
-        var url = state.definition.downloads && state.definition.downloads[formatKey];
-        if (!url) {
-            return Promise.reject(new Error('O formato selecionado não está disponível para esta camada.'));
+    function renderDownloadCatalog(catalog) {
+        downloadCatalogMeta.replaceChildren();
+        if (catalog.title) {
+            var title = document.createElement('strong');
+            title.textContent = catalog.title + ' · ';
+            downloadCatalogMeta.appendChild(title);
         }
+        downloadCatalogMeta.appendChild(document.createTextNode('Fonte oficial: ' + catalog.source));
+        if (catalog.generatedAt) {
+            var generatedAt = new Date(catalog.generatedAt);
+            var updatedAt = Number.isNaN(generatedAt.getTime())
+                ? catalog.generatedAt
+                : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(generatedAt);
+            downloadCatalogMeta.appendChild(document.createTextNode(' · Atualizado em: ' + updatedAt));
+        }
+        downloadCatalogMeta.hidden = false;
+        downloadCategories.replaceChildren();
+        downloadStatus.textContent = '';
+        downloadSelectedButton.disabled = true;
 
-        return fetch(url)
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error('O servidor respondeu com HTTP ' + response.status + '.');
+        catalog.categories.forEach(function (category) {
+            var section = document.createElement('section');
+            var heading = document.createElement('h3');
+            section.className = 'geo-download-category';
+            heading.className = 'geo-download-category-title';
+            heading.textContent = category.label;
+            section.appendChild(heading);
+
+            if (!category.layers.length) {
+                var empty = document.createElement('p');
+                empty.className = 'geo-download-category-empty';
+                empty.textContent = 'Esta categoria não possui camadas publicadas.';
+                section.appendChild(empty);
+            }
+
+            category.layers.forEach(function (layer) {
+                var item = document.createElement('article');
+                var title = document.createElement('h4');
+                item.className = 'geo-download-layer';
+                title.className = 'geo-download-layer-title';
+                title.textContent = layer.name;
+                item.appendChild(title);
+
+                var layerStatus = document.createElement('p');
+                layerStatus.className = 'geo-download-status';
+                layerStatus.setAttribute('role', 'status');
+                var table = document.createElement('p');
+                table.className = 'geo-download-layer-table';
+                table.textContent = 'Tabela: ' + layer.table;
+                item.appendChild(table);
+
+                if (!layer.formats.length) {
+                    var noFormats = document.createElement('p');
+                    noFormats.className = 'geo-download-category-empty';
+                    noFormats.textContent = 'Nenhum formato de download válido está disponível.';
+                    item.appendChild(noFormats);
+                } else {
+                    var formats = document.createElement('fieldset');
+                    var legend = document.createElement('legend');
+                    formats.className = 'geo-download-formats';
+                    legend.textContent = 'Formatos disponíveis';
+                    formats.appendChild(legend);
+                    layer.formats.forEach(function (format) {
+                        var option = document.createElement('div');
+                        var label = document.createElement('label');
+                        var checkbox = document.createElement('input');
+                        var formatName = document.createElement('span');
+                        var link = document.createElement('a');
+                        option.className = 'geo-download-format';
+                        checkbox.type = 'checkbox';
+                        checkbox.value = format.key;
+                        checkbox.dataset.url = format.url;
+                        checkbox.dataset.filename = format.filename;
+                        checkbox.addEventListener('change', updateDownloadSelection);
+                        label.className = 'geo-download-format-label';
+                        label.appendChild(checkbox);
+                        formatName.textContent = format.label;
+                        label.appendChild(formatName);
+                        link.setAttribute('aria-label', 'Baixar ' + format.label + ' da camada ' + layer.name);
+                        link.className = 'geo-download-button';
+                        link.href = format.url;
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        link.textContent = 'Baixar';
+                        link.addEventListener('click', function (event) {
+                            event.preventDefault();
+                            if (link.getAttribute('aria-disabled') === 'true') {
+                                return;
+                            }
+                            downloadFilesSequentially([{
+                                url: format.url,
+                                filename: format.filename,
+                                status: layerStatus
+                            }], link, layerStatus);
+                        });
+                        option.appendChild(label);
+                        option.appendChild(link);
+                        formats.appendChild(option);
+                    });
+                    item.appendChild(formats);
                 }
-                return response.blob();
-            })
-            .then(function (file) {
-                var filename = decodeURIComponent(new URL(url).pathname.split('/').pop());
-                var objectUrl = URL.createObjectURL(file);
-                var link = document.createElement('a');
-                link.href = objectUrl;
-                link.download = filename;
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-                window.setTimeout(function () {
-                    URL.revokeObjectURL(objectUrl);
-                }, 1000);
-                return filename;
+                var layerButton = document.createElement('button');
+                layerButton.className = 'geo-download-button';
+                layerButton.type = 'button';
+                layerButton.textContent = 'Baixar seleção da camada';
+                layerButton.disabled = !layer.formats.length;
+                layerButton.addEventListener('click', function () {
+                    var jobs = Array.from(item.querySelectorAll('.geo-download-format input:checked')).map(function (input) {
+                        return {
+                            url: input.dataset.url,
+                            filename: input.dataset.filename,
+                            status: layerStatus
+                        };
+                    });
+                    downloadFilesSequentially(jobs, layerButton, layerStatus);
+                });
+                item.appendChild(layerButton);
+                item.appendChild(layerStatus);
+                section.appendChild(item);
             });
+            downloadCategories.appendChild(section);
+        });
+        updateDownloadSelection();
     }
 
-    function downloadJobKey(path, formatKey) {
-        return JSON.stringify([path, formatKey]);
+    function updateDownloadSelection() {
+        downloadSelectedButton.disabled = !downloadCategories.querySelector('.geo-download-format input:checked');
     }
 
     function downloadFilesSequentially(jobs, button, status) {
@@ -168,7 +272,7 @@
             return;
         }
 
-        button.disabled = true;
+        setDownloadControlDisabled(button, true);
         status.textContent = 'Preparando os downloads selecionados…';
         var failures = 0;
         var queue = Promise.resolve();
@@ -176,13 +280,29 @@
         jobs.forEach(function (job, index) {
             queue = queue.then(function () {
                 job.status.textContent = 'Preparando download…';
-                return downloadFile(job.state, job.formatKey)
-                    .then(function (filename) {
-                        job.status.textContent = 'Download iniciado: ' + filename;
+                return fetch(job.url)
+                    .then(function (response) {
+                        if (!response.ok) {
+                            throw new Error('O servidor respondeu com HTTP ' + response.status + '.');
+                        }
+                        return response.blob();
+                    })
+                    .then(function (file) {
+                        var objectUrl = URL.createObjectURL(file);
+                        var link = document.createElement('a');
+                        link.href = objectUrl;
+                        link.download = job.filename;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        window.setTimeout(function () {
+                            URL.revokeObjectURL(objectUrl);
+                        }, 1000);
+                        job.status.textContent = 'Download iniciado: ' + job.filename;
                     })
                     .catch(function (error) {
                         failures += 1;
-                        console.error('Não foi possível baixar os dados da camada ' + job.state.definition.name + ':', error);
+                        console.error('Não foi possível baixar ' + job.filename + ':', error);
                         job.status.textContent = 'Falha no download: ' + error.message;
                     })
                     .then(function () {
@@ -196,103 +316,52 @@
         });
 
         queue.finally(function () {
-            button.disabled = false;
+            setDownloadControlDisabled(button, false);
             status.textContent = failures
                 ? 'Downloads concluídos com ' + failures + (failures === 1 ? ' falha.' : ' falhas.')
                 : 'Downloads selecionados iniciados.';
+            updateDownloadSelection();
         });
     }
 
-    function renderDownloadLayers() {
-        downloadLayers.querySelectorAll('.geo-download-format input:checked').forEach(function (input) {
-            selectedDownloads.add(downloadJobKey(input.dataset.layerPath, input.value));
-        });
-        downloadLayers.replaceChildren();
-        var activeStates = Array.from(layerStates.values()).filter(function (state) {
-            return state.geoJsonLayer && map.hasLayer(state.geoJsonLayer);
-        });
-        downloadEmpty.hidden = activeStates.length > 0;
-        downloadLayers.hidden = activeStates.length === 0;
-        downloadEmpty.textContent = 'Selecione pelo menos uma camada para baixar.';
+    function loadDownloadCatalog() {
+        downloadCatalogStatus.removeAttribute('role');
+        downloadCatalogStatus.setAttribute('role', 'status');
+        downloadCatalogStatus.setAttribute('aria-live', 'polite');
+        downloadCatalogStatus.replaceChildren();
+        var spinner = document.createElement('span');
+        spinner.className = 'geo-catalog-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        downloadCatalogStatus.appendChild(spinner);
+        downloadCatalogStatus.appendChild(document.createTextNode('Consultando catálogo de dados…'));
+        downloadCatalogStatus.hidden = false;
+        downloadCatalogStatus.classList.remove('is-error');
+        downloadCatalogMeta.hidden = true;
+        downloadCategories.replaceChildren();
 
-        activeStates.forEach(function (state) {
-            var item = document.createElement('section');
-            var title = document.createElement('h3');
-            var options = document.createElement('fieldset');
-            var legend = document.createElement('legend');
-            var status = document.createElement('p');
-            var button = document.createElement('button');
-            var availableFormats = downloadFormats.filter(function (format) {
-                return state.definition.downloads && state.definition.downloads[format.key];
+        fetch(downloadCatalogUrl, { cache: 'no-cache' })
+            .then(function (response) {
+                if (!response.ok) {
+                    throw new Error('O servidor respondeu com HTTP ' + response.status + '.');
+                }
+                return response.json();
+            })
+            .then(function (data) {
+                var catalog = window.DADOS_GEOGRAFICOS_CATALOGO.parse(data, downloadBaseUrl);
+                renderDownloadCatalog(catalog);
+                downloadCatalogStatus.hidden = true;
+            })
+            .catch(function (error) {
+                console.error('Não foi possível carregar o catálogo de dados geográficos:', error);
+                downloadCatalogStatus.replaceChildren();
+                downloadCatalogStatus.textContent = 'Não foi possível carregar o catálogo de dados. Verifique a conexão, a disponibilidade do catálogo e a configuração de acesso público.';
+                downloadCatalogStatus.appendChild(document.createTextNode(' (' + error.message + ')'));
+                downloadCatalogStatus.setAttribute('role', 'alert');
+                downloadCatalogStatus.classList.add('is-error');
+                downloadCatalogStatus.hidden = false;
+                downloadCatalogMeta.hidden = true;
+                downloadCategories.replaceChildren();
             });
-
-            item.className = 'geo-download-layer';
-            item.dataset.layerPath = state.path;
-            title.className = 'geo-download-layer-title';
-            title.textContent = state.definition.name;
-            options.className = 'geo-download-formats';
-            legend.textContent = 'Formato';
-            options.appendChild(legend);
-            status.className = 'geo-download-status';
-            status.setAttribute('role', 'status');
-            button.className = 'geo-download-button';
-            button.type = 'button';
-            button.textContent = 'Baixar';
-            button.disabled = availableFormats.length === 0;
-
-            availableFormats.forEach(function (format) {
-                var label = document.createElement('label');
-                var input = document.createElement('input');
-                input.type = 'checkbox';
-                input.dataset.layerPath = state.path;
-                input.value = format.key;
-                input.checked = selectedDownloads.has(downloadJobKey(state.path, format.key));
-                label.className = 'geo-download-format';
-                input.addEventListener('change', function () {
-                    var key = downloadJobKey(state.path, format.key);
-                    if (input.checked) {
-                        selectedDownloads.add(key);
-                    } else {
-                        selectedDownloads.delete(key);
-                    }
-                });
-                label.appendChild(input);
-                label.appendChild(document.createTextNode(format.label));
-                options.appendChild(label);
-            });
-
-            button.addEventListener('click', function () {
-                var jobs = Array.from(options.querySelectorAll('input:checked')).map(function (input) {
-                    return {
-                        state: state,
-                        formatKey: input.value,
-                        status: status
-                    };
-                });
-                downloadFilesSequentially(jobs, button, status);
-            });
-
-            item.appendChild(title);
-            item.appendChild(options);
-            item.appendChild(button);
-            item.appendChild(status);
-            downloadLayers.appendChild(item);
-        });
-    }
-
-    function downloadSelectedFormats() {
-        var jobs = Array.from(downloadLayers.querySelectorAll('.geo-download-format input:checked')).map(function (input) {
-            var item = input.closest('.geo-download-layer');
-            return {
-                state: layerStates.get(input.dataset.layerPath),
-                formatKey: input.value,
-                status: item.querySelector('.geo-download-status')
-            };
-        }).filter(function (job) {
-            return job.state && job.state.definition.downloads[job.formatKey];
-        });
-
-        downloadFilesSequentially(jobs, downloadSelectedButton, downloadStatus);
     }
 
     function layerStyle(state, isPoint) {
@@ -469,8 +538,7 @@
             var definition = {
                 name: configured.name || displayName(path),
                 color: configured.color || palette[index % palette.length],
-                initiallyVisible: Boolean(configured.initiallyVisible),
-                downloads: configured.downloads || {}
+                initiallyVisible: Boolean(configured.initiallyVisible)
             };
             var item = document.createElement('div');
             var checkbox = document.createElement('input');
@@ -555,19 +623,25 @@
 
     map.on('layeradd layerremove', function () {
         updateLegend();
-        if (downloadDialog.open) {
-            renderDownloadLayers();
-        }
     });
     layerSearch.addEventListener('input', filterLayers);
     downloadOpenButton.addEventListener('click', function () {
-        renderDownloadLayers();
         downloadDialog.showModal();
     });
     downloadCloseButton.addEventListener('click', function () {
         downloadDialog.close();
         downloadOpenButton.focus();
     });
-    downloadSelectedButton.addEventListener('click', downloadSelectedFormats);
+    downloadSelectedButton.addEventListener('click', function () {
+        var jobs = Array.from(downloadCategories.querySelectorAll('.geo-download-format input:checked')).map(function (input) {
+            return {
+                url: input.dataset.url,
+                filename: input.dataset.filename,
+                status: input.closest('.geo-download-layer').querySelector('.geo-download-status')
+            };
+        });
+        downloadFilesSequentially(jobs, downloadSelectedButton, downloadStatus);
+    });
+    loadDownloadCatalog();
     loadCatalog();
 }());
