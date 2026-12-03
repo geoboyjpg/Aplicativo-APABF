@@ -45,13 +45,6 @@
     locateButton.appendChild(locateLabel);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
-    function displayName(path) {
-        var basename = path.split('/').pop().replace(/\.geojson$/i, '');
-        return basename.replace(/[_-]+/g, ' ').replace(/\b\w/g, function (letter) {
-            return letter.toLocaleUpperCase('pt-BR');
-        });
-    }
-
     function setDownloadControlDisabled(control, disabled) {
         if (control.tagName === 'A') {
             if (disabled) {
@@ -108,31 +101,65 @@
     }
 
     function updateLegend() {
+        var expandedFolders = new Set(Array.from(legendList.querySelectorAll('.geo-legend-group[open]'))
+            .map(function (group) {
+                return group.dataset.folder;
+            }));
         legendList.replaceChildren();
         var activeStates = Array.from(layerStates.values()).filter(function (state) {
             return state.geoJsonLayer && map.hasLayer(state.geoJsonLayer);
         });
         legendEmpty.hidden = activeStates.length > 0;
 
+        var categories = new Map();
         activeStates.forEach(function (state) {
-            var item = document.createElement('li');
-            var symbol = document.createElement('span');
-            var label = document.createElement('span');
-            symbol.className = 'geo-legend-symbol';
-            symbol.style.setProperty('--legend-color', state.definition.color);
-            symbol.setAttribute('aria-hidden', 'true');
-
-            if (state.geometryType === 'line') {
-                symbol.classList.add('is-line');
-            } else if (state.geometryType === 'point') {
-                symbol.classList.add('is-point');
+            if (!categories.has(state.folder)) {
+                categories.set(state.folder, {
+                    folder: state.folder,
+                    label: state.folderLabel,
+                    states: []
+                });
             }
+            categories.get(state.folder).states.push(state);
+        });
 
-            label.textContent = state.definition.name;
-            item.className = 'geo-legend-item';
-            item.appendChild(symbol);
-            item.appendChild(label);
-            legendList.appendChild(item);
+        categories.forEach(function (category) {
+            var groupItem = document.createElement('li');
+            var group = document.createElement('details');
+            var heading = document.createElement('summary');
+            var items = document.createElement('ul');
+            group.className = 'geo-legend-group';
+            group.dataset.folder = category.folder;
+            group.open = expandedFolders.has(category.folder);
+            heading.className = 'geo-legend-group-title';
+            heading.textContent = category.label;
+            items.className = 'geo-legend-group-items';
+
+            category.states.forEach(function (state) {
+                var item = document.createElement('li');
+                var symbol = document.createElement('span');
+                var label = document.createElement('span');
+                symbol.className = 'geo-legend-symbol';
+                symbol.style.setProperty('--legend-color', state.definition.color);
+                symbol.setAttribute('aria-hidden', 'true');
+
+                if (state.geometryType === 'line') {
+                    symbol.classList.add('is-line');
+                } else if (state.geometryType === 'point') {
+                    symbol.classList.add('is-point');
+                }
+
+                label.textContent = state.definition.name;
+                item.className = 'geo-legend-item';
+                item.appendChild(symbol);
+                item.appendChild(label);
+                items.appendChild(item);
+            });
+
+            group.appendChild(heading);
+            group.appendChild(items);
+            groupItem.appendChild(group);
+            legendList.appendChild(groupItem);
         });
     }
 
@@ -157,8 +184,8 @@
         downloadSelectedButton.disabled = true;
 
         catalog.categories.forEach(function (category) {
-            var section = document.createElement('section');
-            var heading = document.createElement('h3');
+            var section = document.createElement('details');
+            var heading = document.createElement('summary');
             section.className = 'geo-download-category';
             heading.className = 'geo-download-category-title';
             heading.textContent = category.label;
@@ -182,10 +209,6 @@
                 var layerStatus = document.createElement('p');
                 layerStatus.className = 'geo-download-status';
                 layerStatus.setAttribute('role', 'status');
-                var table = document.createElement('p');
-                table.className = 'geo-download-layer-table';
-                table.textContent = 'Tabela: ' + layer.table;
-                item.appendChild(table);
 
                 if (!layer.formats.length) {
                     var noFormats = document.createElement('p');
@@ -509,77 +532,108 @@
         updateLegend();
     }
 
-    function renderLayers(layers) {
+    function renderLayers(categories) {
+        var legend = layerList.querySelector('legend');
         layerList.replaceChildren();
+        if (legend) {
+            layerList.appendChild(legend);
+        }
         layerStates.clear();
-        var orderedLayers = layers.slice().sort(function (first, second) {
-            var firstDefinition = config.definitions[first.tabela] || {};
-            var secondDefinition = config.definitions[second.tabela] || {};
-            if (Boolean(firstDefinition.initiallyVisible) !== Boolean(secondDefinition.initiallyVisible)) {
-                return firstDefinition.initiallyVisible ? -1 : 1;
+
+        var paletteIndex = 0;
+        var layerIndex = 0;
+        var availableCount = 0;
+        categories.forEach(function (category) {
+            var mapLayers = category.layers.filter(function (layer) {
+                return layer.formats.some(function (format) {
+                    return format.key === 'geojson';
+                });
+            });
+            if (!mapLayers.length) {
+                return;
             }
-            var firstName = firstDefinition.name || displayName(first.tabela);
-            var secondName = secondDefinition.name || displayName(second.tabela);
-            return firstName.localeCompare(secondName, 'pt-BR');
+
+            var group = document.createElement('details');
+            var heading = document.createElement('summary');
+            var groupLayers = document.createElement('div');
+            group.className = 'geo-layer-group';
+            group.dataset.folder = category.folder;
+            group.open = mapLayers.some(function (layer) {
+                return Boolean((config.definitions[layer.table] || {}).initiallyVisible);
+            });
+            heading.className = 'geo-layer-group-title';
+            heading.textContent = category.label + ' (' + mapLayers.length + ')';
+            groupLayers.className = 'geo-layer-group-items';
+            group.appendChild(heading);
+
+            mapLayers.forEach(function (catalogLayer) {
+                var path = catalogLayer.table;
+                var configured = config.definitions[path] || {};
+                var definition = {
+                    name: catalogLayer.name,
+                    color: configured.color || palette[paletteIndex % palette.length],
+                    initiallyVisible: Boolean(configured.initiallyVisible)
+                };
+                var item = document.createElement('div');
+                var checkbox = document.createElement('input');
+                var textWrapper = document.createElement('label');
+                var name = document.createElement('span');
+                var colorPicker = document.createElement('input');
+                var status = document.createElement('span');
+                var state = {
+                    path: path,
+                    folder: category.folder,
+                    folderLabel: category.label,
+                    definition: definition,
+                    checkbox: checkbox,
+                    status: status,
+                    geometryType: '',
+                    geoJsonLayer: null,
+                    loadPromise: null
+                };
+
+                paletteIndex += 1;
+                availableCount += 1;
+                item.className = 'geo-layer-option';
+                item.dataset.searchText = (definition.name + ' ' + category.label)
+                    .toLocaleLowerCase('pt-BR');
+                checkbox.type = 'checkbox';
+                checkbox.id = 'geo-layer-toggle-' + layerIndex;
+                checkbox.checked = definition.initiallyVisible;
+                checkbox.setAttribute('aria-label', definition.name);
+                textWrapper.htmlFor = checkbox.id;
+                colorPicker.type = 'color';
+                colorPicker.className = 'geo-layer-color';
+                colorPicker.value = definition.color;
+                colorPicker.setAttribute('aria-label', 'Alterar a cor da camada ' + definition.name);
+                name.className = 'geo-layer-label';
+                name.textContent = definition.name;
+                status.className = 'geo-layer-status';
+                textWrapper.appendChild(name);
+                textWrapper.appendChild(status);
+                item.appendChild(checkbox);
+                item.appendChild(textWrapper);
+                item.appendChild(colorPicker);
+                groupLayers.appendChild(item);
+                layerStates.set(path, state);
+                checkbox.addEventListener('change', function () {
+                    handleLayerChange(state);
+                });
+                colorPicker.addEventListener('input', function () {
+                    updateLayerColor(state, colorPicker.value);
+                });
+
+                if (checkbox.checked) {
+                    loadLayer(state);
+                }
+                layerIndex += 1;
+            });
+
+            group.appendChild(groupLayers);
+            layerList.appendChild(group);
         });
 
-        orderedLayers.forEach(function (catalogLayer, index) {
-            var path = catalogLayer.tabela;
-            var configured = config.definitions[path] || {};
-            var definition = {
-                name: configured.name || displayName(path),
-                color: configured.color || palette[index % palette.length],
-                initiallyVisible: Boolean(configured.initiallyVisible)
-            };
-            var item = document.createElement('div');
-            var checkbox = document.createElement('input');
-            var textWrapper = document.createElement('label');
-            var name = document.createElement('span');
-            var colorPicker = document.createElement('input');
-            var status = document.createElement('span');
-            var state = {
-                path: path,
-                definition: definition,
-                checkbox: checkbox,
-                status: status,
-                geometryType: '',
-                geoJsonLayer: null,
-                loadPromise: null
-            };
-
-            item.className = 'geo-layer-option';
-            checkbox.type = 'checkbox';
-            checkbox.id = 'geo-layer-toggle-' + index;
-            checkbox.checked = definition.initiallyVisible;
-            checkbox.setAttribute('aria-label', definition.name);
-            textWrapper.htmlFor = checkbox.id;
-            colorPicker.type = 'color';
-            colorPicker.className = 'geo-layer-color';
-            colorPicker.value = definition.color;
-            colorPicker.setAttribute('aria-label', 'Alterar a cor da camada ' + definition.name);
-            name.className = 'geo-layer-label';
-            name.textContent = definition.name;
-            status.className = 'geo-layer-status';
-            textWrapper.appendChild(name);
-            textWrapper.appendChild(status);
-            item.appendChild(checkbox);
-            item.appendChild(textWrapper);
-            item.appendChild(colorPicker);
-            layerList.appendChild(item);
-            layerStates.set(path, state);
-            checkbox.addEventListener('change', function () {
-                handleLayerChange(state);
-            });
-            colorPicker.addEventListener('input', function () {
-                updateLayerColor(state, colorPicker.value);
-            });
-
-            if (checkbox.checked) {
-                loadLayer(state);
-            }
-        });
-
-        if (!orderedLayers.length) {
+        if (!availableCount) {
             var empty = document.createElement('p');
             empty.className = 'geo-catalog-status';
             empty.textContent = 'O catálogo não disponibiliza camadas GeoJSON para este mapa.';
@@ -593,11 +647,17 @@
         var visibleCount = 0;
 
         Array.from(layerList.querySelectorAll('.geo-layer-option')).forEach(function (item) {
-            var name = item.querySelector('.geo-layer-label').textContent.toLocaleLowerCase('pt-BR');
-            var matches = name.indexOf(query) !== -1;
+            var matches = item.dataset.searchText.indexOf(query) !== -1;
             item.hidden = !matches;
             if (matches) {
                 visibleCount += 1;
+            }
+        });
+        Array.from(layerList.querySelectorAll('.geo-layer-group')).forEach(function (group) {
+            var visibleLayers = group.querySelectorAll('.geo-layer-option:not([hidden])').length;
+            group.hidden = visibleLayers === 0;
+            if (query && visibleLayers) {
+                group.open = true;
             }
         });
 
@@ -606,10 +666,18 @@
 
     function loadCatalog() {
         catalogStatus.textContent = 'Consultando catálogo de camadas…';
-        window.APABFR2.listLayers().then(function (layers) {
-            renderLayers(layers);
-            catalogStatus.textContent = layers.length
-                ? layers.length + (layers.length === 1 ? ' camada disponível.' : ' camadas disponíveis.')
+        window.APABFR2.getCatalog().then(function (data) {
+            var catalog = window.DADOS_GEOGRAFICOS_CATALOGO.parse(data, downloadBaseUrl);
+            renderLayers(catalog.categories);
+            var layerCount = catalog.categories.reduce(function (count, category) {
+                return count + category.layers.filter(function (layer) {
+                    return layer.formats.some(function (format) {
+                        return format.key === 'geojson';
+                    });
+                }).length;
+            }, 0);
+            catalogStatus.textContent = layerCount
+                ? layerCount + (layerCount === 1 ? ' camada disponível.' : ' camadas disponíveis.')
                 : 'Nenhuma camada está disponível.';
         }).catch(function (error) {
             console.error('Não foi possível carregar as camadas geográficas do catálogo:', error);

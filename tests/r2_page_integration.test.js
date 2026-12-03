@@ -12,7 +12,8 @@ test('geographic data page lists catalog layers and loads them by identifier on 
     const implementation = fs.readFileSync(path.join(ROOT, 'dados-geograficos.js'), 'utf8');
     const definitions = fs.readFileSync(path.join(ROOT, 'camadas-geograficas.js'), 'utf8');
 
-    assert.match(implementation, /APABFR2\.listLayers\(\)/);
+    assert.match(implementation, /APABFR2\.getCatalog\(\)/);
+    assert.match(implementation, /DADOS_GEOGRAFICOS_CATALOGO\.parse/);
     assert.match(implementation, /APABFR2\.loadLayer\(state\.path\)/);
     assert.doesNotMatch(implementation, /fetch\(encodedPath\)/);
     assert.match(definitions, /zoneamento_apabf/);

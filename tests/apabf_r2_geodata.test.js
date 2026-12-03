@@ -70,7 +70,7 @@ test('shares the catalog request and resolves an encoded relative GeoJSON key', 
     assert.ok(calls.every(function (call) { return call.options.cache === 'default'; }));
 });
 
-test('loads a catalog layer by its table identifier and lists only integrated categories', async function () {
+test('loads and lists GeoJSON layers from any catalog folder', async function () {
     const calls = [];
     const catalog = {
         camadas: [
@@ -96,10 +96,13 @@ test('loads a catalog layer by its table identifier and lists only integrated ca
 
     assert.equal(await api.getLayer('ZONEAMENTO_APABF'), catalog.camadas[0]);
     assert.equal(await api.loadLayer('zoneamento_apabf'), data);
-    assert.deepEqual(await api.listLayers(), [catalog.camadas[0]]);
+    assert.equal(await api.getLayer('licenciamento'), catalog.camadas[1]);
+    assert.equal(await api.loadLayer('licenciamento'), data);
+    assert.deepEqual(await api.listLayers(), catalog.camadas);
     assert.deepEqual(calls, [
         CATALOG_URL,
-        FILE_BASE + '05_Gestao/zoneamento_apabf.geojson'
+        FILE_BASE + '05_Gestao/zoneamento_apabf.geojson',
+        FILE_BASE + '07_licenciamento/licenciamento.geojson'
     ]);
 });
 

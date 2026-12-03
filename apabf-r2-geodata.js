@@ -17,15 +17,6 @@
         'MultiPolygon',
         'GeometryCollection'
     ]);
-    var supportedFolders = new Set([
-        '01_territorio',
-        '02_meio_fisico',
-        '03_biodiversidade',
-        '04_socioambiental',
-        '05_gestao',
-        '06_infraestrutura'
-    ]);
-
     function fetchJson(url) {
         return global.fetch.call(global, url, { cache: 'default' }).then(function (response) {
             if (!response || !response.ok) {
@@ -59,10 +50,7 @@
         var schema = typeof layer.esquema === 'string' ? layer.esquema : '';
         var normalizedFolder = folder.toLocaleLowerCase('pt-BR');
         var normalizedSchema = schema.toLocaleLowerCase('pt-BR');
-        if (normalizedFolder === '07_licenciamento' || normalizedSchema === '07_licenciamento') {
-            return false;
-        }
-        return supportedFolders.has(normalizedFolder) || supportedFolders.has(normalizedSchema);
+        return Boolean(normalizedFolder || normalizedSchema);
     }
 
     function catalogLayerByIdentifier(catalog, identifier) {

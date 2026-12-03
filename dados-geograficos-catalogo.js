@@ -1,20 +1,85 @@
 (function (global) {
     'use strict';
 
-    var categories = [
-        { folder: '01_Territorio', label: 'Território' },
-        { folder: '02_Meio_fisico', label: 'Meio físico' },
-        { folder: '03_Biodiversidade', label: 'Biodiversidade' },
-        { folder: '04_Socioambiental', label: 'Socioambiental' },
-        { folder: '05_Gestao', label: 'Gestão' },
-        { folder: '06_Infraestrutura', label: 'Infraestrutura' }
-    ];
+    var folderNames = {
+        '01_territorio': 'Território',
+        '02_meio_fisico': 'Meio Físico',
+        '03_biodiversidade': 'Biodiversidade',
+        '04_socioambiental': 'Socioambiental',
+        '05_gestao': 'Gestão',
+        '06_infraestrutura': 'Infraestrutura',
+        '07_licenciamento': 'Licenciamento'
+    };
+    var layerNames = {
+        ilhas_poligonos: 'Ilhas (polígonos)',
+        ilhas_pontos: 'Ilhas (pontos)',
+        municipios_apabf: 'Municípios da APABF',
+        lagoas: 'Lagoas',
+        ocorrencias_fauna_individual_2015_2025: 'Ocorrências individuais de fauna (2015–2025)',
+        sitios_arqueologicos: 'Sítios arqueológicos',
+        areas_refugio: 'Áreas de refúgio',
+        instrumentos_legais_linhas: 'Instrumentos legais de pesca (linhas)',
+        instrumentos_legais_poligonos: 'Instrumentos legais de pesca (polígonos)',
+        limites_apabf_linha_adaptado: 'Limite da APABF (linha adaptada)',
+        limites_apabf_linha_revisado: 'Limite da APABF (linha revisada)',
+        limites_apabf_poligono_adaptado: 'Limite da APABF (polígono adaptado)',
+        limites_apabf_poligono_revisado: 'Limite da APABF (polígono revisado)',
+        zoneamento_apabf: 'Zoneamento do Plano de Manejo APABF',
+        ocorrencias_trilhas: 'Ocorrências em trilhas',
+        trilhas_apabf: 'Trilhas da APABF'
+    };
+    var preservedTokens = {
+        apabf: 'APABF',
+        icmbio: 'ICMBio',
+        ibama: 'IBAMA',
+        mma: 'MMA',
+        mpa: 'MPA',
+        mapa: 'MAPA',
+        sudepe: 'SUDEPE',
+        mvt: 'MVT',
+        r2: 'R2',
+        geojson: 'GeoJSON',
+        gpkg: 'GPKG',
+        shp: 'SHP'
+    };
+    var lowercaseWords = new Set(['a', 'as', 'de', 'da', 'das', 'do', 'dos', 'e', 'em']);
     var formatDefinitions = {
         geojson: { extension: '.geojson', key: 'geojson', label: 'GeoJSON' },
         kml: { extension: '.kml', key: 'kml', label: 'KML' },
         gpkg: { extension: '.gpkg', key: 'geopackage', label: 'GeoPackage (.gpkg)' },
         shapefile: { extension: '.zip', key: 'shapefile', label: 'Shapefile (.zip)' }
     };
+
+    function friendlyName(value) {
+        var words = String(value || '').replace(/^\d+[_-]?/, '')
+            .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+            .replace(/[_-]+/g, ' ')
+            .trim()
+            .split(/\s+/);
+        return words.map(function (word, index) {
+            var normalized = word.toLocaleLowerCase('pt-BR');
+            if (preservedTokens[normalized]) {
+                return preservedTokens[normalized];
+            }
+            if (index > 0 && lowercaseWords.has(normalized)) {
+                return normalized;
+            }
+            return normalized.charAt(0).toLocaleUpperCase('pt-BR') + normalized.slice(1);
+        }).join(' ');
+    }
+
+    function friendlyFolderName(folder) {
+        return folderNames[String(folder).toLocaleLowerCase('pt-BR')] || friendlyName(folder);
+    }
+
+    function friendlyLayerName(table) {
+        return layerNames[table] || friendlyName(table);
+    }
+
+    function folderOrder(folder) {
+        var prefix = String(folder).match(/^(\d+)/);
+        return prefix ? Number(prefix[1]) : Number.MAX_SAFE_INTEGER;
+    }
 
     function formatFor(formatKey, file) {
         var format = formatDefinitions[formatKey];
@@ -74,14 +139,12 @@
             throw new Error('O catálogo não contém uma lista válida de camadas.');
         }
 
-        var grouped = categories.map(function (category) {
-            return { folder: category.folder, label: category.label, layers: [] };
-        });
-        var otherCategory = { folder: 'outras', label: 'Outras categorias', layers: [] };
+        var grouped = new Map();
 
         catalog.camadas.forEach(function (layer) {
             if (!layer || typeof layer !== 'object'
                 || typeof layer.pasta !== 'string'
+                || !layer.pasta.split('/')[0]
                 || typeof layer.tabela !== 'string'
                 || !layer.formatos
                 || typeof layer.formatos !== 'object'
@@ -90,15 +153,13 @@
             }
 
             var folder = layer.pasta.split('/')[0];
-            if (folder.toLocaleLowerCase('pt-BR') === '07_licenciamento'
-                || (typeof layer.esquema === 'string'
-                    && layer.esquema.toLocaleLowerCase('pt-BR') === '07_licenciamento')) {
-                return;
+            if (!grouped.has(folder)) {
+                grouped.set(folder, {
+                    folder: folder,
+                    label: friendlyFolderName(folder),
+                    layers: []
+                });
             }
-
-            var category = grouped.find(function (item) {
-                return item.folder === folder;
-            }) || otherCategory;
 
             var formats = Object.keys(layer.formatos).reduce(function (available, formatKey) {
                 var file = layer.formatos[formatKey];
@@ -118,10 +179,20 @@
                 return available;
             }, []);
 
-            category.layers.push({
-                name: layer.tabela,
+            grouped.get(folder).layers.push({
+                name: friendlyLayerName(layer.tabela),
                 table: layer.tabela,
                 formats: formats
+            });
+        });
+
+        var categories = Array.from(grouped.values()).sort(function (first, second) {
+            return folderOrder(first.folder) - folderOrder(second.folder) ||
+                first.label.localeCompare(second.label, 'pt-BR');
+        });
+        categories.forEach(function (category) {
+            category.layers.sort(function (first, second) {
+                return first.name.localeCompare(second.name, 'pt-BR');
             });
         });
 
@@ -129,11 +200,8 @@
             title: typeof catalog.titulo === 'string' ? catalog.titulo : '',
             source: typeof catalog.fonte_oficial === 'string' ? catalog.fonte_oficial : 'Neon/PostGIS',
             generatedAt: typeof catalog.gerado_em === 'string' ? catalog.gerado_em : '',
-            categories: grouped
+            categories: categories
         };
-        if (otherCategory.layers.length) {
-            result.categories.push(otherCategory);
-        }
         return result;
     }
 
