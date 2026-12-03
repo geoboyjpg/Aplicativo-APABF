@@ -37,12 +37,21 @@
         [normalizeInstrumentKey('Instrução Normativa Interministerial MPA-MMA nº 12/2012'),
             'documentos/INSTRUÇÃO NORMATIVA INTERMINISTERIAL MPA_MMA N° 12.pdf'],
         [normalizeInstrumentKey('PORTARIA IBAMA/SC N° 54-N, DE 9 DE JUNHO DE 1999'),
-            'documentos/PORTARIA IBAMA_SC N° 54-N DE 9 DE JUNHO DE 1999.pdf']
+            'documentos/PORTARIA IBAMA_SC N° 54-N DE 9 DE JUNHO DE 1999.pdf'],
+        [normalizeInstrumentKey('Lei Municipal Laguna nº 1998, de 18 de junho de 2018'),
+            'documentos/LEI ORDINÁRIA Nº. 1.998, DE 18 DE JUNHO DE 2018.pdf']
     ]);
 
     function getDocumentForRecord(record, documentsByPath) {
         var filePath = instrumentDocumentPaths.get(normalizeInstrumentKey(record.legalName));
         return filePath ? documentsByPath.get(filePath) || null : null;
+    }
+
+    function buildLegalResearchUrl(record) {
+        var description = featureValue(record.feature, ['Descrição', 'Descricao']);
+        var query = '"' + record.legalName + '"' +
+            (description ? ' "' + description.replace(/\s+/g, ' ').slice(0, 180) + '"' : '');
+        return 'https://www.google.com/search?q=' + encodeURIComponent(query);
     }
 
     function buildDocumentUrl(filePath) {
@@ -150,6 +159,21 @@
                 } else {
                     legalCell.textContent = record.legalName;
                 }
+                legalCell.appendChild(document.createElement('br'));
+                var researchLink = document.createElement('a');
+                researchLink.className = 'instrument-research-link';
+                researchLink.href = buildLegalResearchUrl(record);
+                researchLink.target = '_blank';
+                researchLink.rel = 'noopener noreferrer';
+                researchLink.textContent = 'Pesquisar norma';
+                researchLink.setAttribute(
+                    'aria-label',
+                    'Pesquisar ' + record.legalName + ' e sua descrição na web'
+                );
+                researchLink.addEventListener('click', function (event) {
+                    event.stopPropagation();
+                });
+                legalCell.appendChild(researchLink);
                 descriptionCell.textContent = featureValue(feature, ['Descrição', 'Descricao', 'Legenda 2', 'Legenda']);
                 coverageCell.textContent = featureValue(feature, ['Abrangência', 'Agrangência', 'Abrangencia']) ||
                     record.category;
@@ -567,9 +591,24 @@
         document.getElementById('popupInicial').style.display = 'flex';
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initialize, { once: true });
-    } else {
+    function initializeWhenLayersAreReady() {
+        var layersReady = global.apabfFishingLayers;
+        if (layersReady && typeof layersReady.then === 'function') {
+            layersReady.then(initialize).catch(function (error) {
+                console.error('Não foi possível inicializar a interface da legislação pesqueira:', error);
+                var status = document.getElementById('search-status');
+                if (status) {
+                    status.textContent = 'Não foi possível carregar as camadas necessárias para a pesquisa.';
+                }
+            });
+            return;
+        }
         initialize();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initializeWhenLayersAreReady, { once: true });
+    } else {
+        initializeWhenLayersAreReady();
     }
 }(window));

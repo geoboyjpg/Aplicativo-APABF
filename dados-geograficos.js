@@ -19,8 +19,7 @@
     var downloadCategories = document.getElementById('geo-download-categories');
     var downloadSelectedButton = document.getElementById('geo-download-selected');
     var downloadStatus = document.getElementById('geo-download-status');
-    var downloadCatalogUrl = 'https://pub-bd10d358eff54c518f29ff3af76f2d55.r2.dev/apabf-dados-geograficos/catalogo.json';
-    var downloadBaseUrl = new URL('.', downloadCatalogUrl).href;
+    var downloadBaseUrl = window.APABFR2.fileBaseUrl;
 
     map.createPane('pane_GoogleSatellite');
     map.getPane('pane_GoogleSatellite').style.zIndex = 200;
@@ -339,13 +338,7 @@
         downloadCatalogMeta.hidden = true;
         downloadCategories.replaceChildren();
 
-        fetch(downloadCatalogUrl, { cache: 'no-cache' })
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error('O servidor respondeu com HTTP ' + response.status + '.');
-                }
-                return response.json();
-            })
+        window.APABFR2.getCatalog()
             .then(function (data) {
                 var catalog = window.DADOS_GEOGRAFICOS_CATALOGO.parse(data, downloadBaseUrl);
                 renderDownloadCatalog(catalog);
@@ -428,7 +421,7 @@
         }
 
         state.geometryType = geometryKind(geojson);
-        return L.geoJSON(geojson, {
+        var layer = L.geoJSON(geojson, {
             style: function () {
                 return layerStyle(state, false);
             },
@@ -448,6 +441,8 @@
                 });
             }
         });
+        window.APABFR2.styleGeometryCollections(layer);
+        return layer;
     }
 
     function setLayerStatus(state, message, isError) {
@@ -463,14 +458,7 @@
         }
 
         setLayerStatus(state, '', false);
-        var encodedPath = state.path.split('/').map(encodeURIComponent).join('/');
-        state.loadPromise = fetch(encodedPath)
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error('O GitHub respondeu com HTTP ' + response.status + '.');
-                }
-                return response.json();
-            })
+        state.loadPromise = window.APABFR2.loadLayer(state.path)
             .then(function (geojson) {
                 state.geoJsonLayer = createLayer(state, geojson);
                 if (state.checkbox.checked) {
@@ -491,7 +479,7 @@
                 state.checkbox.checked = false;
                 var retryMessage = window.location.protocol === 'file:'
                     ? 'A leitura de GeoJSON requer um servidor HTTP local; abra o projeto por HTTP e tente novamente.'
-                    : 'Falha ao carregar. Verifique o arquivo no repositório e marque novamente para tentar.';
+                    : 'Falha ao carregar os dados publicados; verifique a conexão e marque novamente para tentar.';
                 setLayerStatus(state, retryMessage, true);
                 updateLegend();
             })
@@ -521,19 +509,22 @@
         updateLegend();
     }
 
-    function renderLayers(files) {
+    function renderLayers(layers) {
         layerList.replaceChildren();
         layerStates.clear();
-        var orderedFiles = files.sort(function (first, second) {
-            var firstConfigured = Object.prototype.hasOwnProperty.call(config.definitions, first);
-            var secondConfigured = Object.prototype.hasOwnProperty.call(config.definitions, second);
-            if (firstConfigured !== secondConfigured) {
-                return firstConfigured ? -1 : 1;
+        var orderedLayers = layers.slice().sort(function (first, second) {
+            var firstDefinition = config.definitions[first.tabela] || {};
+            var secondDefinition = config.definitions[second.tabela] || {};
+            if (Boolean(firstDefinition.initiallyVisible) !== Boolean(secondDefinition.initiallyVisible)) {
+                return firstDefinition.initiallyVisible ? -1 : 1;
             }
-            return first.localeCompare(second, 'pt-BR');
+            var firstName = firstDefinition.name || displayName(first.tabela);
+            var secondName = secondDefinition.name || displayName(second.tabela);
+            return firstName.localeCompare(secondName, 'pt-BR');
         });
 
-        orderedFiles.forEach(function (path, index) {
+        orderedLayers.forEach(function (catalogLayer, index) {
+            var path = catalogLayer.tabela;
             var configured = config.definitions[path] || {};
             var definition = {
                 name: configured.name || displayName(path),
@@ -588,10 +579,10 @@
             }
         });
 
-        if (!orderedFiles.length) {
+        if (!orderedLayers.length) {
             var empty = document.createElement('p');
             empty.className = 'geo-catalog-status';
-            empty.textContent = 'Nenhum arquivo GeoJSON foi encontrado no repositório.';
+            empty.textContent = 'O catálogo não disponibiliza camadas GeoJSON para este mapa.';
             layerList.appendChild(empty);
         }
         updateLegend();
@@ -614,11 +605,18 @@
     }
 
     function loadCatalog() {
-        var files = Object.keys(config.definitions || {});
-        renderLayers(files);
-        catalogStatus.textContent = files.length
-            ? files.length + (files.length === 1 ? ' camada configurada.' : ' camadas configuradas.')
-            : 'Nenhuma camada está configurada.';
+        catalogStatus.textContent = 'Consultando catálogo de camadas…';
+        window.APABFR2.listLayers().then(function (layers) {
+            renderLayers(layers);
+            catalogStatus.textContent = layers.length
+                ? layers.length + (layers.length === 1 ? ' camada disponível.' : ' camadas disponíveis.')
+                : 'Nenhuma camada está disponível.';
+        }).catch(function (error) {
+            console.error('Não foi possível carregar as camadas geográficas do catálogo:', error);
+            catalogStatus.textContent = 'Não foi possível carregar o catálogo de camadas: ' + error.message;
+            catalogStatus.classList.add('is-error');
+            renderLayers([]);
+        });
     }
 
     map.on('layeradd layerremove', function () {

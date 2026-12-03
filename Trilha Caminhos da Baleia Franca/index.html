@@ -41,6 +41,7 @@
         <script src="js/labels.js"></script>
         <script src="js/leaflet.photon.js"></script>
         <script src="data/LimitesAPABF_1.js"></script>
+        <script src="../apabf-r2-geodata.js"></script>
         <script src="js/trilha-dados.js"></script>
         <script>
         var map = L.map('map', {
@@ -250,7 +251,12 @@
         var trailDataReady = TrilhaDados.load({
             fetch: window.fetch.bind(window),
             apiUrl: 'https://apabf-trilhas-api.gerhard-henrique23.workers.dev/api/trilhas',
-            fallbackUrl: '../dados/trilhas_apabf.geojson'
+            fallbackUrl: '../dados/trilhas_apabf.geojson',
+            r2Loader: function () {
+                return APABFR2.loadGeoJSON('06_infraestrutura', 'trilhas_apabf', {
+                    aliases: ['Nome', 'Distância', 'Município']
+                });
+            }
         }).then(function (collection) {
             json_TrilhaCaminhosdaBaleiaFranca_2 = collection;
             layer_TrilhaCaminhosdaBaleiaFranca_2 = new L.geoJson(collection, {

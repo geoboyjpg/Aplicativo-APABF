@@ -166,6 +166,20 @@
     outline-offset: 2px;
 }
 
+.instrument-research-link {
+    display: inline-block;
+    margin-top: 4px;
+    color: #125f5f;
+    font-size: 11px;
+    text-decoration: underline;
+}
+
+.instrument-research-link:focus-visible {
+    border-radius: 2px;
+    outline: 2px solid #125f5f;
+    outline-offset: 2px;
+}
+
 .search-instructions {
     max-width: 60ch;
     margin-bottom: 8px;

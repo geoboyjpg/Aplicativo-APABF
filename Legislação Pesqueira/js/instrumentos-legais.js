@@ -17,6 +17,19 @@
         });
     }
 
+    function geometryLabel(geometry) {
+        if (!geometry) {
+            return 'geometria indisponível';
+        }
+        if (geometry.type === 'LineString' || geometry.type === 'MultiLineString') {
+            return 'linha';
+        }
+        if (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon') {
+            return 'polígono';
+        }
+        return 'geometria';
+    }
+
     function pointOnSegment(point, start, end) {
         var dx = end[0] - start[0];
         var dy = end[1] - start[1];
@@ -182,6 +195,11 @@
                 var entry = {
                     id: sourceId,
                     name: legalName,
+                    description: String(properties['Legenda'] || '').trim() &&
+                        String(properties['Legenda']).trim() !== String(properties.ID)
+                        ? String(properties['Legenda']).trim()
+                        : String(properties['Descrição'] || '').trim(),
+                    geometryKind: geometryLabel(feature.geometry),
                     category: categoryKey,
                     categoryOrder: specOrder,
                     order: spec.categoryOrderOverrides &&
@@ -189,6 +207,7 @@
                         ? spec.categoryOrderOverrides[String(fid)]
                         : featureOrder,
                     fid: String(fid),
+                    pendingGeometry: properties.__geometryPending === true,
                     layer: leaflet.layerGroup(),
                     symbols: [image],
                     records: []
@@ -201,6 +220,7 @@
                     legalName: legalName,
                     category: featureCategory.label,
                     feature: feature,
+                    pendingGeometry: entry.pendingGeometry,
                     layer: entry.layer,
                     featureLayers: []
                 };
@@ -212,7 +232,7 @@
 
             specRecords.forEach(function (record, fid) {
                 var featureLayers = renderedByFid.get(fid) || [];
-                if (!featureLayers.length) {
+                if (!featureLayers.length && !record.pendingGeometry) {
                     throw new Error('Feição ' + fid + ' não foi renderizada na camada ' + spec.key + '.');
                 }
                 featureLayers.forEach(function (featureLayer) {
@@ -231,7 +251,16 @@
                 return '<img src="legend/' + escapeHtml(image) +
                     '?v=2" alt="" aria-hidden="true" />';
             }).join(' ') + ' <span class="instrument-legal-name">' +
-                escapeHtml(displayName) + '</span>';
+                escapeHtml(displayName) + '</span>' +
+                (entry.description
+                    ? ' <span class="instrument-legal-description">— ' +
+                        escapeHtml(entry.description) + '</span>'
+                    : '') +
+                ' <span class="instrument-legal-geometry">[' +
+                    escapeHtml(entry.geometryKind) + ']</span>' +
+                (entry.pendingGeometry
+                    ? ' <span class="instrument-legal-pending">(geometria pendente de validação)</span>'
+                    : '');
         });
 
         var tree = {
@@ -256,6 +285,9 @@
         });
 
         function focusRecord(record) {
+            if (record && record.pendingGeometry) {
+                throw new Error('A geometria deste instrumento está pendente de validação.');
+            }
             if (!record || !record.featureLayers.length) {
                 throw new Error('Não foi possível localizar a feição solicitada no mapa.');
             }

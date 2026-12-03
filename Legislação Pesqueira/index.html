@@ -43,17 +43,36 @@
         <script src="js/labels.js"></script>
         <script src="js/leaflet.photon.js"></script>
         <script src="js/instrumentos-legais.js"></script>
+        <script src="../apabf-r2-geodata.js"></script>
+        <script src="js/instrumentos-legais-r2.js"></script>
         <script src="data/LimitesdaAPABF_1.js"></script>
-        <script src="data/RedesdeEmalhe_2.js"></script>
-        <script src="data/ProteodeRecursosPesqueiros_3.js"></script>
-        <script src="data/OutrasArtesdePesca_4.js"></script>
-        <script src="data/Arrasto_5.js"></script>
-        <script src="data/RedesdeEmalhe_6.js"></script>
-        <script src="data/ProteodeRecursosPesqueiros_7.js"></script>
         <script>
+        window.apabfFishingLayers = window.InstrumentosLegaisR2.load().then(function (layers) {
+            window.json_Arrasto_5 = layers['arrasto'];
+            window.json_OutrasArtesdePesca_4 = layers['outras-artes'];
+            window.json_ProteodeRecursosPesqueiros_3 = layers['protecao-areas'];
+            window.json_ProteodeRecursosPesqueiros_7 = layers['protecao-linhas'];
+            window.json_RedesdeEmalhe_2 = layers['redes-areas'];
+            window.json_RedesdeEmalhe_6 = layers['redes-linhas'];
+        });
+        var pescaLoadingStatus = document.createElement('p');
+        pescaLoadingStatus.className = 'apabf-r2-map-status';
+        pescaLoadingStatus.setAttribute('role', 'status');
+        pescaLoadingStatus.setAttribute('aria-live', 'polite');
+        pescaLoadingStatus.style.cssText = 'position:absolute;z-index:1000;top:10px;left:52px;max-width:min(360px,calc(100% - 72px));margin:0;padding:9px 12px;border:1px solid #82c9bc;border-radius:4px;background:#fff;color:#152325;font:14px/1.4 Arial,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.25)';
+        pescaLoadingStatus.textContent = 'Carregando camadas publicadas de pesca…';
+        document.getElementById('map').appendChild(pescaLoadingStatus);
+        </script>
+        <script>
+        window.apabfFishingLayers.then(function () {
+        var json_Arrasto_5 = window.json_Arrasto_5;
+        var json_OutrasArtesdePesca_4 = window.json_OutrasArtesdePesca_4;
+        var json_ProteodeRecursosPesqueiros_3 = window.json_ProteodeRecursosPesqueiros_3;
+        var json_ProteodeRecursosPesqueiros_7 = window.json_ProteodeRecursosPesqueiros_7;
         var map = L.map('map', {
             zoomControl:false, maxZoom:16, minZoom:8
         }).fitBounds([[-28.90976122623624,-49.53879937551107],[-27.63557256827824,-47.960009364789705]]);
+        window.map = map;
         var hash = new L.Hash(map);
         map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
         var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
@@ -205,6 +224,7 @@
         function style_RedesdeEmalhe_2_0(feature) {
             switch(String(feature.properties['fid'])) {
                 case '18':
+                case '22':
                     return {
                 pane: 'pane_RedesdeEmalhe_2',
                 opacity: 1,
@@ -890,13 +910,17 @@
             {
                 key: 'redes-areas',
                 category: 'redes-areas',
+                categoryOrderOverrides: {
+                    '22': 8
+                },
                 layer: layer_RedesdeEmalhe_2,
                 collection: json_RedesdeEmalhe_2,
                 legendImages: [
                     'RedesdeEmalhe_2_INInterministerialMPAMMAN12de20120.png',
                     'RedesdeEmalhe_2_PortariaInterministerialSGPRMMANº24de15demaiode20181.png',
                     'RedesdeEmalhe_2_PortariaInterministerialSGPRMMANº24de15demaiode20182.png',
-                    'RedesdeEmalhe_2_InstruçãoNormativaInterministerialMPAMMAnº1220123.png'
+                    'RedesdeEmalhe_2_InstruçãoNormativaInterministerialMPAMMAnº1220123.png',
+                    'RedesdeEmalhe_2_INInterministerialMPAMMAN12de20120.png'
                 ]
             }
         ], [
@@ -922,6 +946,24 @@
         });
         lay.addTo(map);
         setBounds();
+        var pendingLegalRecords = instrumentosLegais.records.filter(function (record) {
+            return record.pendingGeometry;
+        });
+        if (pendingLegalRecords.length) {
+            pescaLoadingStatus.textContent = 'Geometria pendente de validação: ' +
+                pendingLegalRecords.map(function (record) {
+                    return record.legalName;
+                }).join(' · ');
+            pescaLoadingStatus.style.borderColor = '#b36b00';
+        } else {
+            pescaLoadingStatus.remove();
+        }
+        }).catch(function (error) {
+            console.error('Não foi possível inicializar as camadas do mapa de pesca:', error);
+            pescaLoadingStatus.textContent = 'Não foi possível inicializar o mapa de pesca: ' + error.message;
+            pescaLoadingStatus.setAttribute('role', 'alert');
+            pescaLoadingStatus.style.borderColor = '#a33';
+        });
         </script>
 
         <button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Abrir informações">

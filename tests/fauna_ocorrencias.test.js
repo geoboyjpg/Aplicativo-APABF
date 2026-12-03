@@ -11,17 +11,6 @@ const MAP_SCRIPT = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'js', 'fa
 const MAP_INTERFACE = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'js', 'fauna-mapa-interface.js');
 const MAP_SEARCH = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'js', 'fauna-buscas.js');
 const MAP_STYLES = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'css', 'fauna-ocorrencias.css');
-const MAP_DATA = path.join(
-    ROOT,
-    'Ocorrencias de Fauna Registradas',
-    'data',
-    'ocorrencias-fauna-2015-2025.js'
-);
-
-function readMapCollection() {
-    const source = fs.readFileSync(MAP_DATA, 'utf8');
-    return JSON.parse(source.slice(source.indexOf('=') + 1).trim().replace(/;\s*$/, ''));
-}
 
 function readYearDetails(year) {
     const sourcePath = path.join(
@@ -58,7 +47,11 @@ test('fauna map uses the shared navigation and welcome modal patterns', function
     assert.match(mapPage, /data-tab="ajuda"[\s\S]*Ajuda/);
     assert.match(mapPage, /data-tab="pesquisa"[\s\S]*Pesquisa/);
     assert.match(mapPage, /Mapa de Ocorrências de Fauna – PMP/);
-    assert.match(mapPage, /src="data\/ocorrencias-fauna-2015-2025\.js"/);
+    assert.match(mapPage, /src="\.\.\/apabf-r2-geodata\.js"/);
+    assert.match(mapPage, /var json_OcorrnciasdeFaunaindividual_1 = \{type: 'FeatureCollection', features: \[\]\}/);
+    assert.doesNotMatch(mapPage, /src="data\/ocorrencias-fauna-2015-2025\.js"/);
+    assert.match(fs.readFileSync(MAP_INTERFACE, 'utf8'), /loadLayer\(\s*'ocorrencias_fauna_individual_2015_2025'/);
+    assert.match(fs.readFileSync(MAP_INTERFACE, 'utf8'), /detailsYearFrom:\s*\['Data\/Hora', 'Data'\]/);
     assert.match(mapPage, /Não exibir novamente durante esta sessão/);
     assert.match(mapPage, /As fotografias apresentadas possuem finalidade ilustrativa/);
 });
@@ -79,15 +72,24 @@ test('clusters use a smaller zoom-sensitive radius and retain spiderfy for overl
     assert.doesNotMatch(mapPage, /disableClusteringAtZoom:\s*\d+/);
 });
 
+test('fauna map uses indexed viewport MVT tiles and only loads the full GeoJSON on request', function () {
+    const mapPage = fs.readFileSync(MAP_PAGE, 'utf8');
+    const interfaceScript = fs.readFileSync(MAP_INTERFACE, 'utf8');
+
+    assert.match(interfaceScript, /getVectorTileSource\(/);
+    assert.match(interfaceScript, /loadVectorTile\(/);
+    assert.match(interfaceScript, /map\.on\('moveend', updateTileViewport\)/);
+    assert.match(interfaceScript, /generation !== tileRequestGeneration/);
+    assert.match(interfaceScript, /seenIds\.has\(identifier\)/);
+    assert.match(interfaceScript, /clusterSummaryLayer\.addLayer\(makeClusterMarker\(feature\)\)/);
+    assert.match(interfaceScript, /Carregar GeoJSON completo manualmente/);
+    assert.match(mapPage, /features: \[\]/);
+    assert.doesNotMatch(mapPage, /data\/ocorrencias-fauna-2015-2025\.js/);
+    assert.match(mapPage, /filtros são aplicados aos pontos carregados na área visível/);
+});
+
 test('filter controls use source fields and only update clusters when submitted', function () {
     const interfaceScript = fs.readFileSync(MAP_INTERFACE, 'utf8');
-    const collection = readMapCollection();
-    const propertyNames = new Set();
-    collection.features.forEach(function (feature) {
-        Object.keys(feature.properties).forEach(function (field) {
-            propertyNames.add(field);
-        });
-    });
 
     [
         'Espécies - Espécie',
@@ -107,7 +109,6 @@ test('filter controls use source fields and only update clusters when submitted'
         'OFAI - Estágio de desenvolvimento',
         'Espécie ameaçada'
     ].forEach(function (field) {
-        assert.ok(propertyNames.has(field), 'missing source field: ' + field);
         assert.match(interfaceScript, new RegExp(field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     });
 
@@ -125,19 +126,9 @@ test('filter controls use source fields and only update clusters when submitted'
     assert.match(fs.readFileSync(MAP_SEARCH, 'utf8'), /event\.key === 'Escape'/);
 });
 
-test('scientific and common-name autocomplete are independent and use all occurrence records', function () {
+test('scientific and common-name autocomplete use the shared R2 source fields', function () {
     const mapPage = fs.readFileSync(MAP_PAGE, 'utf8');
     const interfaceScript = fs.readFileSync(MAP_INTERFACE, 'utf8');
-    const collection = readMapCollection();
-    const records = collection.features.map(function (feature) {
-        return feature.properties;
-    });
-    const institutions = new Set(records.map(function (properties) {
-        return properties['Instituição executora'];
-    }).filter(Boolean));
-    const individualIds = records.map(function (properties) {
-        return properties['Identificador do indivíduo'];
-    });
 
     assert.match(mapPage, /role="combobox"/);
     assert.match(mapPage, /role="listbox"/);
@@ -148,35 +139,13 @@ test('scientific and common-name autocomplete are independent and use all occurr
     assert.match(interfaceScript, /fields: filterFields\.species/);
     assert.match(interfaceScript, /fields: filterFields\.common/);
     assert.match(interfaceScript, /commonNameSearch\.clear\(\)/);
-    assert.equal(collection.features.length, 27476);
-    assert.equal(institutions.size, 6);
-    assert.deepEqual([...institutions].sort(), [
-        'PBF - Instituto Australis',
-        'R3 ANIMAL',
-        'Trecho 01',
-        'Trecho 02',
-        'Trecho 03',
-        'UDESC'
-    ]);
-    assert.equal(individualIds.length, 27476);
-    assert.ok(individualIds.every(function (identifier) {
-        return identifier !== null && identifier !== undefined && String(identifier).trim() !== '';
-    }));
-    assert.equal(new Set(individualIds.map(String)).size, individualIds.length);
-    assert.equal(records.filter(function (properties) {
-        return !properties['Espécies - Espécie'];
-    }).length, 721);
-    assert.ok(collection.features.every(function (feature) {
-        const [longitude, latitude] = feature.geometry.coordinates;
-        return longitude >= -180 && longitude <= 180 && latitude >= -90 && latitude <= 90;
-    }));
+    assert.match(interfaceScript, /loadLayer\(\s*'ocorrencias_fauna_individual_2015_2025'/);
+    assert.match(interfaceScript, /'Identificador da ocorrência'/);
+    assert.match(interfaceScript, /'Espécies - Espécie'/);
+    assert.match(interfaceScript, /'Nome Popular'/);
 });
 
 test('lazy detail partitions preserve every occurrence and original source attribute', function () {
-    const collection = readMapCollection();
-    const mapIds = new Set(collection.features.map(function (feature) {
-        return String(feature.properties['Identificador da ocorrência']);
-    }));
     const detailIds = new Set();
     let detailCount = 0;
 
@@ -195,7 +164,6 @@ test('lazy detail partitions preserve every occurrence and original source attri
     }
 
     assert.equal(detailCount, 27476);
-    assert.deepEqual(detailIds, mapIds);
 });
 
 test('search suggestions and filters match only their own field and normalize accents and case', function () {

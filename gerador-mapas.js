@@ -109,9 +109,26 @@
             value.forEach(visit);
         }
 
+        function visitGeometry(geometry) {
+            if (!geometry) {
+                return;
+            }
+            if (geometry.type === 'GeometryCollection') {
+                (geometry.geometries || []).forEach(visitGeometry);
+            } else {
+                visit(geometry.coordinates);
+            }
+        }
+
         (data.features || []).forEach(function (feature) {
             if (feature.geometry) {
-                visit(feature.geometry.coordinates);
+                if (feature.geometry.type === 'GeometryCollection') {
+                    (feature.geometry.geometries || []).forEach(function (geometry) {
+                        visitGeometry(geometry);
+                    });
+                } else {
+                    visit(feature.geometry.coordinates);
+                }
             }
         });
         return Number.isFinite(bounds.west) ? bounds : null;
@@ -152,15 +169,21 @@
         var stage = definition.format === 'script'
             ? 'carregamento do arquivo de dados'
             : 'requisição dos dados';
-        var request = definition.format === 'script'
-            ? loadScriptData(definition)
-            : fetch(definition.url).then(function (response) {
+        var request;
+        if (definition.table || definition.format === 'r2') {
+            stage = 'consulta do catálogo R2';
+            request = window.APABFR2.loadLayer(definition.table || definition.id);
+        } else if (definition.format === 'script') {
+            request = loadScriptData(definition);
+        } else {
+            request = fetch(definition.url).then(function (response) {
                 if (!response.ok) {
                     throw new Error('Servidor respondeu com HTTP ' + response.status + '.');
                 }
                 stage = 'leitura da resposta GeoJSON';
                 return response.json();
             });
+        }
 
         return request.then(function (data) {
             stage = 'validação do GeoJSON';
@@ -191,10 +214,18 @@
             return state;
         }).catch(function (error) {
             throw new Error(
-                definition.name + ' (' + definition.source + '; ' + definition.url + ') — etapa: ' +
+                definition.name + ' (' + definition.source + '; '
+                + definitionReference(definition) + ') — etapa: ' +
                 stage + ' — ' + (error && error.message || 'falha desconhecida')
             );
         });
+    }
+
+    function definitionReference(definition) {
+        return definition.url
+            || definition.table
+            || definition.id
+            || 'fonte não informada';
     }
 
     function paletteColor(state, feature, index) {
@@ -261,7 +292,7 @@
 
     function createLeafletLayer(state) {
         var featureIndex = 0;
-        return L.geoJSON(state.data, {
+        var layer = L.geoJSON(state.data, {
             filter: function (feature) {
                 var zoneStyle = getZoneStyle(state, feature);
                 return !zoneStyle || zoneStyle.visible;
@@ -297,6 +328,8 @@
                 }
             }
         });
+        window.APABFR2.styleGeometryCollections(layer);
+        return layer;
     }
 
     function addStateToMap(state) {
@@ -304,6 +337,50 @@
         if (state.visible) {
             state.layer.addTo(map);
         }
+    }
+
+    function unloadedState(definition) {
+        return {
+            id: definition.id,
+            definition: definition,
+            data: { type: 'FeatureCollection', features: [] },
+            originalName: definition.name,
+            label: definition.name,
+            legendLabel: definition.name,
+            color: definition.color,
+            opacity: definition.opacity,
+            visible: false,
+            layer: null,
+            bounds: null,
+            error: '',
+            unloaded: true
+        };
+    }
+
+    function loadDeferredLayer(state, checkbox) {
+        var index = states.indexOf(state);
+        checkbox.disabled = true;
+        elements.mapStatus.textContent = 'Carregando ' + state.originalName + ' do catálogo R2…';
+        loadDefinition(state.definition).then(function (loadedState) {
+            loadedState.visible = true;
+            loadedState.color = state.color;
+            loadedState.opacity = state.opacity;
+            loadedState.legendLabel = state.legendLabel;
+            addStateToMap(loadedState);
+            addLayerControls(loadedState);
+            states[index] = loadedState;
+            state.item.replaceWith(loadedState.item);
+            updateLayerOrderControls();
+            updateCatalogFailureStatus();
+            updateMapComposition();
+        }).catch(function (error) {
+            state.visible = false;
+            state.error = error.message;
+            var oldItem = state.item;
+            addLayerControls(state);
+            oldItem.replaceWith(state.item);
+            updateCatalogFailureStatus();
+        });
     }
 
     function updateLayerSearch() {
@@ -379,11 +456,15 @@
         actions.className = 'layer-actions';
         checkbox.type = 'checkbox';
         checkbox.checked = state.visible;
-        checkbox.disabled = !state.layer;
+        checkbox.disabled = Boolean(state.error);
         checkbox.setAttribute('aria-label', 'Exibir ' + state.originalName);
         checkbox.addEventListener('change', function () {
             state.visible = checkbox.checked;
             if (state.visible) {
+                if (state.unloaded) {
+                    loadDeferredLayer(state, checkbox);
+                    return;
+                }
                 state.layer.addTo(map);
             } else {
                 map.removeLayer(state.layer);
@@ -442,7 +523,7 @@
             color.type = 'color';
             color.className = 'layer-color';
             color.value = state.color;
-            color.disabled = !state.layer;
+            color.disabled = Boolean(state.error);
             color.title = 'Cor da camada';
             color.setAttribute('aria-label', 'Cor da camada ' + state.originalName);
             color.addEventListener('input', function () {
@@ -456,7 +537,7 @@
             opacity.min = '10';
             opacity.max = '100';
             opacity.value = String(Math.round(state.opacity * 100));
-            opacity.disabled = !state.layer;
+            opacity.disabled = Boolean(state.error);
             opacityValue.className = 'layer-opacity-value';
             opacityValue.textContent = opacity.value + '%';
             opacity.addEventListener('input', function () {
@@ -635,7 +716,8 @@
                     map.removeLayer(state.layer);
                 }
                 throw new Error(
-                    state.originalName + ' (' + state.definition.source + '; ' + state.definition.url +
+                    state.originalName + ' (' + state.definition.source + '; ' +
+                    definitionReference(state.definition) +
                     ') — etapa: inclusão no mapa — ' + error.message
                 );
             }
@@ -1061,10 +1143,58 @@
         updateOverviewScale();
     }
 
+    function catalogLayerName(layer) {
+        return layer.nome || layer.tabela.replace(/[_-]+/g, ' ').replace(/\b\w/g, function (letter) {
+            return letter.toLocaleUpperCase('pt-BR');
+        });
+    }
+
+    function extendGeneratorCatalog(publishedLayers) {
+        var definitions = catalog.slice();
+        var knownTables = new Set(definitions.map(function (definition) {
+            return definition.table;
+        }).filter(Boolean).map(function (table) {
+            return table.toLocaleLowerCase('pt-BR');
+        }));
+        var colors = ['#367f8a', '#8a6ca8', '#b27b3f', '#4f8a5d', '#a45d59', '#597ea8'];
+
+        publishedLayers.forEach(function (layer) {
+            var table = layer.tabela;
+            if (knownTables.has(table.toLocaleLowerCase('pt-BR'))) {
+                return;
+            }
+            var sourceGeometry = String(layer.geometria || '').toLocaleLowerCase('pt-BR');
+            var geometry = sourceGeometry.indexOf('point') !== -1
+                ? 'point'
+                : sourceGeometry.indexOf('line') !== -1 ? 'line' : 'polygon';
+            var color = colors[definitions.length % colors.length];
+            definitions.push({
+                id: table,
+                table: table,
+                name: catalogLayerName(layer),
+                source: 'Cloudflare R2 — ' + (layer.pasta || layer.esquema),
+                format: 'r2',
+                geometry: geometry,
+                color: color,
+                stroke: color,
+                opacity: geometry === 'polygon' ? 0.34 : 0.95,
+                visible: false
+            });
+            knownTables.add(table.toLocaleLowerCase('pt-BR'));
+        });
+        return definitions;
+    }
+
     function loadOfficialLayers() {
         var failures = [];
-        return window.GeradorGeometrias.loadLayersIndependently(catalog, loadDefinition)
-            .then(function (results) {
+        return window.APABFR2.listLayers().then(function (publishedLayers) {
+            var definitions = extendGeneratorCatalog(publishedLayers);
+            return window.GeradorGeometrias.loadLayersIndependently(definitions, function (definition) {
+                return definition.visible
+                    ? loadDefinition(definition)
+                    : Promise.resolve(unloadedState(definition));
+            });
+        }).then(function (results) {
             var loadedStates = results.map(function (result) {
                 if (!result.error) {
                     return result.state;
@@ -1087,7 +1217,7 @@
             states = window.GeradorGeometrias.mergeLayerStates(loadedStates, states);
             loadedStates.forEach(function (state) {
                 try {
-                    if (!state.error) {
+                    if (!state.error && !state.unloaded) {
                         addStateToMap(state);
                         if (state.id === 'limite-apabf') {
                             addBoundaryToOverview(state);
@@ -1101,7 +1231,8 @@
                     state.layer = null;
                     state.visible = false;
                     state.error = state.originalName + ' (' + state.definition.source + '; ' +
-                        state.definition.url + ') — etapa: inclusão no mapa ou painel — ' + error.message;
+                        definitionReference(state.definition) +
+                        ') — etapa: inclusão no mapa ou painel — ' + error.message;
                     failures.push(state.error);
                     if (state.item) {
                         state.item.remove();
@@ -1124,10 +1255,10 @@
             }
             elements.catalogStatus.textContent = failures.length
                 ? 'Camadas carregadas com ' + failures.length + ' indisponível(is). Consulte as mensagens abaixo.'
-                : 'Camadas oficiais disponíveis carregadas.';
+                : 'Catálogo carregado; dados das camadas R2 serão baixados ao ativá-las.';
             elements.catalogStatus.classList.toggle('is-error', failures.length > 0);
             elements.mapStatus.textContent = boundaryState
-                ? 'Dados locais carregados · limite da APABF em destaque no mapa de localização.'
+                ? 'Limite local da APABF em destaque; demais camadas R2 carregam sob demanda.'
                 : 'O limite local da APABF não está disponível; mapa de localização sem limite.';
             updateMapComposition();
         });
@@ -2755,7 +2886,7 @@
     }
 
     function start() {
-        if (!window.L || !window.CATALOGO_GERADOR_MAPAS) {
+        if (!window.L || !window.CATALOGO_GERADOR_MAPAS || !window.APABFR2) {
             elements.mapStatus.textContent = 'Bibliotecas do mapa não carregaram. Abra o aplicativo usando um servidor web local.';
             elements.catalogStatus.textContent = 'Não foi possível iniciar o gerador.';
             elements.catalogStatus.classList.add('is-error');

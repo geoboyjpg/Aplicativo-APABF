@@ -43,7 +43,10 @@
         <script src="js/leaflet.markercluster.js"></script>
         <script src="data/fotos-individuos-autorizadas.js"></script>
         <script src="js/fauna-ocorrencias.js"></script>
-        <script src="data/ocorrencias-fauna-2015-2025.js"></script>
+        <script src="../apabf-r2-geodata.js"></script>
+        <script>
+            var json_OcorrnciasdeFaunaindividual_1 = {type: 'FeatureCollection', features: []};
+        </script>
         <script src="data/LimitesdaAPABF_2.js"></script>
         <script>
         var map = L.map('map', {
@@ -357,6 +360,7 @@
                     aria-labelledby="fauna-tab-pesquisa-button" hidden>
                     <h3>Pesquisa e filtros</h3>
                     <p>Os critérios preenchidos são combinados: um registro precisa corresponder a todos eles.</p>
+                    <p>Os filtros são aplicados aos pontos carregados na área visível. Aproxime o mapa para consultar ocorrências individuais.</p>
                     <form id="fauna-filter-form" class="fauna-filter-form">
                     <label for="fauna-filter-species">Buscar por nome científico</label>
                         <div class="fauna-species-search">

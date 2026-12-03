@@ -43,39 +43,39 @@ test('fixed quick navigation reserves safe bottom space on scrollable pages', fu
     assert.match(styles, /\.nav-bar\s*\{[^}]*position:\s*fixed/s);
 });
 
-test('generator catalog references available geographic sources and real feature collections', function () {
+test('generator catalog uses R2 for confirmed layers and retains the unmatched local boundary', function () {
     const loaded = loadCatalog();
     assert.ok(Array.isArray(loaded.definitions));
-    assert.ok(loaded.definitions.some(function (item) { return item.id === 'limite-apabf'; }));
-    assert.ok(loaded.definitions.some(function (item) { return item.id === 'zoneamento'; }));
-    const trails = loaded.definitions.find(function (item) { return item.id === 'trilhas'; });
-    assert.equal(trails.url, 'dados/trilhas_apabf.geojson');
-    assert.equal(trails.format, 'geojson');
-    assert.equal(trails.globalName, undefined);
-    assert.equal(loadLayerData(loaded.context, trails).features.length, 66);
+    const boundary = loaded.definitions.find(function (item) { return item.id === 'limite-apabf'; });
+    assert.equal(boundary.url, 'dados/limites_apabf_linha.geojson');
+    assert.equal(loadLayerData(loaded.context, boundary).type, 'FeatureCollection');
 
-    loaded.definitions.forEach(function (definition) {
-        const data = loadLayerData(loaded.context, definition);
-        assert.equal(data.type, 'FeatureCollection', definition.name);
-        assert.ok(data.features.length > 0, definition.name + ' sem feições');
-        data.features.forEach(function (feature) {
-            assert.ok(feature.geometry && feature.geometry.type, definition.name + ' com geometria vazia');
-        });
+    [
+        ['zoneamento', '05_gestao', 'zoneamento_apabf'],
+        ['lagoas', '02_meio_fisico', 'lagoas'],
+        ['ilhas-poligonos', '01_territorio', 'ilhas_poligonos'],
+        ['ilhas-pontos', '01_territorio', 'ilhas_pontos'],
+        ['sitios-arqueologicos', '04_socioambiental', 'sitios_arqueologicos'],
+        ['trilhas', '06_infraestrutura', 'trilhas_apabf']
+    ].forEach(function (expected) {
+        const definition = loaded.definitions.find(function (item) { return item.id === expected[0]; });
+        assert.ok(definition, 'camada ausente: ' + expected[0]);
+        assert.equal(definition.format, 'r2');
+        assert.equal(definition.schema, expected[1]);
+        assert.equal(definition.table, expected[2]);
+        assert.equal(definition.url, undefined);
     });
 });
 
-test('zone controls are based on the nine descriptive source categories', function () {
+test('zone controls retain the official descriptive source attribute', function () {
     const loaded = loadCatalog();
     const definition = loaded.definitions.find(function (item) { return item.id === 'zoneamento'; });
-    const data = loadLayerData(loaded.context, definition);
-    const zones = new Set(data.features.map(function (feature) {
-        return feature.properties[definition.legendField];
-    }));
     const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
 
     assert.equal(definition.legendField, 'Zonas');
-    assert.equal(zones.size, 9);
-    assert.ok(Array.from(zones).every(function (name) { return typeof name === 'string' && !/^fid$/i.test(name); }));
+    assert.equal(definition.schema, '05_gestao');
+    assert.equal(definition.table, 'zoneamento_apabf');
+    assert.match(implementation, /function initializeZoneStyles\(state\)/);
     assert.match(implementation, /function addZoneControls\(state, layerItem\)/);
     assert.match(implementation, /filter: function \(feature\)/);
     assert.match(implementation, /zoneStyle\.opacity/);
@@ -473,7 +473,10 @@ test('undefined state regression is fixed at the geometry and layer-control scop
     assert.match(implementation, /etapa: '\s*\+\s*stage/);
     assert.match(implementation, /Camadas carregadas com ' \+ failures\.length/);
     assert.match(implementation, /Tentar novamente/);
-    assert.match(implementation, /loadLayersIndependently\(catalog, loadDefinition\)/);
+    assert.match(implementation, /APABFR2\.listLayers\(\)/);
+    assert.match(implementation, /extendGeneratorCatalog\(publishedLayers\)/);
+    assert.match(implementation, /loadLayersIndependently\(definitions,/);
+    assert.match(implementation, /definition\.visible\s*\?\s*loadDefinition\(definition\)/);
 });
 
 test('layer list keeps one original name and the editable legend name, without the redundant display field', function () {

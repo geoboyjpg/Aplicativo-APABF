@@ -79,12 +79,28 @@
         }
 
         var logger = options.logger || (typeof console !== 'undefined' ? console : null);
-        return fetchCollection(options.fetch, options.apiUrl).catch(function (error) {
+        var primaryRequest = typeof options.r2Loader === 'function'
+            ? Promise.resolve().then(options.r2Loader).then(validateCollection)
+            : fetchCollection(options.fetch, options.apiUrl);
+        return primaryRequest.catch(function (error) {
             if (logger && typeof logger.warn === 'function') {
                 logger.warn(
-                    'A API de trilhas falhou ou retornou dados inválidos; utilizando o GeoJSON local.',
+                    typeof options.r2Loader === 'function'
+                        ? 'O GeoJSON do catálogo R2 falhou ou retornou dados inválidos; tentando a API de trilhas.'
+                        : 'A API de trilhas falhou ou retornou dados inválidos; utilizando o GeoJSON local.',
                     error
                 );
+            }
+            if (typeof options.r2Loader === 'function') {
+                return fetchCollection(options.fetch, options.apiUrl).catch(function (apiError) {
+                    if (logger && typeof logger.warn === 'function') {
+                        logger.warn(
+                            'A API de trilhas falhou; utilizando o GeoJSON local como contingência.',
+                            apiError
+                        );
+                    }
+                    return fetchCollection(options.fetch, options.fallbackUrl);
+                });
             }
             return fetchCollection(options.fetch, options.fallbackUrl);
         });

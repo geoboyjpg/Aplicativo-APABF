@@ -60,14 +60,41 @@ test('loads the trail layer from GeoJSON and waits for it before initializing th
         'utf8'
     );
 
+    assert.match(html, /<script src="\.\.\/apabf-r2-geodata\.js"><\/script>/);
     assert.match(html, /<script src="js\/trilha-dados\.js"><\/script>/);
     assert.match(html, /TrilhaDados\.load\(/);
+    assert.match(html, /APABFR2\.loadGeoJSON\('06_infraestrutura', 'trilhas_apabf'/);
     assert.match(html, /apiUrl: 'https:\/\/apabf-trilhas-api\.gerhard-henrique23\.workers\.dev\/api\/trilhas'/);
     assert.match(html, /fallbackUrl: '\.\.\/dados\/trilhas_apabf\.geojson'/);
     assert.match(html, /trailDataReady\.catch/);
     assert.match(html, /new L\.geoJson\(collection/);
     assert.doesNotMatch(html, /<script src="data\/TrilhaCaminhosdaBaleiaFranca_2\.js"><\/script>/);
     assert.match(interfaceSource, /trailDataReady\.then\(initializeWithTrailData\)/);
+});
+
+test('loads the published R2 trail GeoJSON before the Worker API and keeps required aliases', async function () {
+    const collection = JSON.parse(fs.readFileSync(
+        path.join(__dirname, '..', 'dados', 'trilhas_apabf.geojson'),
+        'utf8'
+    ));
+    const requested = [];
+
+    const loaded = await trailData.load({
+        apiUrl: 'https://api.example.test/api/trilhas',
+        fallbackUrl: '../dados/trilhas_apabf.geojson',
+        r2Loader: async function () {
+            requested.push('r2');
+            return collection;
+        },
+        fetch: async function (url) {
+            requested.push(url);
+            throw new Error('R2 should load first.');
+        },
+        logger: { warn: function () { assert.fail('A fonte R2 válida não deve acionar fallback.'); } }
+    });
+
+    assert.deepEqual(requested, ['r2']);
+    assert.equal(loaded.features.length, 66);
 });
 
 test('loads API GeoJSON first and preserves its collection and 3D geometry', async function () {

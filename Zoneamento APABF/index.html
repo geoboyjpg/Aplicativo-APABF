@@ -527,8 +527,9 @@
         <script src="js/labelgun.min.js"></script>
         <script src="js/labels.js"></script>
         <script src="js/leaflet.photon.js"></script>
-        <script src="data/ZoneamentoAPAdaBaleiaFranca_2.js"></script>
+        <script src="../apabf-r2-geodata.js"></script>
         <script>
+        var json_ZoneamentoAPAdaBaleiaFranca_2 = {type: 'FeatureCollection', features: []};
         var map = L.map('map', {
             zoomControl:false, maxZoom:18, minZoom:1
         }).fitBounds([[-28.825111293780306,-49.544851008945],[-27.77715063756411,-48.16391838911966]]);
@@ -855,6 +856,14 @@
         });
         lay.addTo(map);
         setBounds();
+        APABFR2.loadIntoLayer(
+            map,
+            layer_ZoneamentoAPAdaBaleiaFranca_2,
+            'zoneamento_apabf',
+            'Zoneamento do Plano de Manejo'
+        ).catch(function (error) {
+            console.error('Não foi possível atualizar o zoneamento publicado no R2.', error);
+        });
         </script>
 
 

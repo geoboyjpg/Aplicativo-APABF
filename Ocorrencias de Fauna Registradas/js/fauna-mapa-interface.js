@@ -19,6 +19,46 @@
         threatened: ['Espécie ameaçada'],
         date: ['Data/Hora', 'Data']
     };
+    var filterIndexFields = {
+        species: 'Espécies - Espécie',
+        common: 'Nome Popular',
+        taxonomicClass: 'Espécies - Classe',
+        city: 'Cidade',
+        segment: 'Trecho',
+        institution: 'Instituição executora',
+        condition: 'Condição',
+        sex: 'OFAI - Sexo',
+        developmentStage: 'Estágio de desenvolvimento',
+        threatened: 'Espécie ameaçada'
+    };
+
+    function recordsFromFilterIndex(filterValues) {
+        var records = [];
+        Object.keys(filterIndexFields).forEach(function (group) {
+            var values = filterValues[group] || [];
+            values.forEach(function (value) {
+                var properties = {};
+                properties[filterIndexFields[group]] = value;
+                records.push({ properties: properties });
+            });
+        });
+        return records;
+    }
+
+    function validateOccurrenceIds(collection) {
+        var occurrenceIds = Object.create(null);
+        collection.features.forEach(function (feature) {
+            var occurrenceId = feature.properties['Identificador da ocorrência'];
+            if (occurrenceId === null || occurrenceId === undefined || !String(occurrenceId).trim()) {
+                throw new Error('Uma ocorrência publicada não possui identificador.');
+            }
+            var key = String(occurrenceId);
+            if (occurrenceIds[key]) {
+                throw new Error('O GeoJSON publicado contém identificadores de ocorrência duplicados.');
+            }
+            occurrenceIds[key] = true;
+        });
+    }
 
     function element(id) {
         var target = document.getElementById(id);
@@ -76,7 +116,102 @@
         var map = global.map;
         var sourceLayer = global.layer_OcorrnciasdeFaunaindividual_1;
         var cluster = global.cluster_OcorrnciasdeFaunaindividual_1;
-        var collection = global.json_OcorrnciasdeFaunaindividual_1;
+        var filterStatus = element('fauna-filter-status');
+
+        if (!map || !sourceLayer || !cluster || !global.APABFR2) {
+            throw new Error('O mapa ou a base de ocorrências não foi inicializado corretamente.');
+        }
+
+        function loadFullDataset() {
+            filterStatus.replaceChildren();
+            filterStatus.classList.remove('is-empty');
+            filterStatus.textContent = 'Carregando a base GeoJSON completa do R2…';
+            return global.APABFR2.loadLayer(
+                'ocorrencias_fauna_individual_2015_2025',
+                {
+                    aliases: [
+                        'Identificador da ocorrência',
+                        'Identificador do indivíduo',
+                        'Instituição executora',
+                        'Cidade',
+                        'Trecho',
+                        'Data/Hora',
+                        'Data',
+                        'Ponto - Lat',
+                        'Ponto - Long',
+                        'Espécies - Classe',
+                        'Espécies - Espécie',
+                        'OFAI - Espécie do indivíduo',
+                        'Necropsia - Espécie do indivíduo',
+                        'Nome Popular',
+                        'Condição',
+                        'Condição final',
+                        'Condição na finalização',
+                        'OFAI - Sexo',
+                        'Necropsia - Sexo',
+                        'Estágio de desenvolvimento',
+                        'OFAI - Estágio de desenvolvimento',
+                        'Espécie ameaçada'
+                    ],
+                    detailsYearFrom: ['Data/Hora', 'Data']
+                }
+            ).then(function (collection) {
+                validateOccurrenceIds(collection);
+                global.json_OcorrnciasdeFaunaindividual_1 = collection;
+                sourceLayer.clearLayers();
+                sourceLayer.addData(collection);
+                cluster.clearLayers();
+                cluster.addLayers(sourceLayer.getLayers());
+                initializeControls({
+                    collection: collection,
+                    filterRecords: collection.features.map(function (feature) {
+                        return { properties: feature.properties };
+                    })
+                });
+            }).catch(function (error) {
+                filterStatus.classList.add('is-empty');
+                filterStatus.textContent = 'Não foi possível carregar a base completa: ' + error.message;
+                console.error('Falha ao carregar a base GeoJSON completa de ocorrências.', error);
+            });
+        }
+
+        function showFullDatasetOption(reason) {
+            filterStatus.replaceChildren();
+            filterStatus.classList.add('is-empty');
+            filterStatus.appendChild(document.createTextNode(
+                'Tiles de ocorrências indisponíveis (' + reason + '). A visão geral está aguardando a publicação dos tiles MVT. '
+            ));
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'map-ui-button map-ui-button--secondary';
+            button.textContent = 'Carregar GeoJSON completo manualmente';
+            button.addEventListener('click', function () {
+                button.disabled = true;
+                loadFullDataset();
+            }, { once: true });
+            filterStatus.appendChild(button);
+        }
+
+        global.APABFR2.getVectorTileSource(
+            'ocorrencias_fauna_individual_2015_2025'
+        ).then(function (tileSource) {
+            initializeControls({
+                tileSource: tileSource,
+                filterRecords: recordsFromFilterIndex(tileSource.filterValues)
+            });
+        }).catch(function (error) {
+            console.error('Tiles MVT de ocorrências indisponíveis.', error);
+            showFullDatasetOption(error.message);
+        });
+    }
+
+    function initializeControls(configuration) {
+        var map = global.map;
+        var sourceLayer = global.layer_OcorrnciasdeFaunaindividual_1;
+        var cluster = global.cluster_OcorrnciasdeFaunaindividual_1;
+        var collection = configuration.collection || global.json_OcorrnciasdeFaunaindividual_1;
+        var tileSource = configuration.tileSource || null;
+        var filterRecords = configuration.filterRecords;
         var faunaSearch = global.FaunaSearch;
         var sidebar = element('sidebar');
         var sidebarToggle = element('sidebarToggle');
@@ -89,9 +224,7 @@
         var filterForm = element('fauna-filter-form');
         var filterStatus = element('fauna-filter-status');
         var clearFiltersButton = element('fauna-filter-clear');
-
-        if (!map || !sourceLayer || !cluster || !collection || !Array.isArray(collection.features)
-            || !faunaSearch) {
+        if (!Array.isArray(filterRecords) || !faunaSearch) {
             throw new Error('O mapa ou a base de ocorrências não foi inicializado corretamente.');
         }
 
@@ -106,14 +239,14 @@
                 properties: feature.properties
             });
         });
-        if (renderedRecords.length !== collection.features.length) {
+        if (!tileSource && (!collection || renderedRecords.length !== collection.features.length)) {
             throw new Error('A quantidade de pontos do mapa diverge da base de ocorrências.');
         }
 
         function populateSelect(id, fields) {
             var select = element(id);
             var options = Object.create(null);
-            renderedRecords.forEach(function (record) {
+            filterRecords.forEach(function (record) {
                 valuesFor(record.properties, fields).forEach(function (value) {
                     options[value] = true;
                 });
@@ -141,7 +274,7 @@
             input: element('fauna-filter-species'),
             clearButton: element('fauna-filter-species-clear'),
             list: element('fauna-species-suggestions'),
-            records: renderedRecords,
+            records: filterRecords,
             fields: filterFields.species,
             emptyMessage: 'Nenhum nome científico encontrado.',
             idPrefix: 'fauna-species',
@@ -151,7 +284,7 @@
             input: element('fauna-filter-common-name'),
             clearButton: element('fauna-filter-common-name-clear'),
             list: element('fauna-common-name-suggestions'),
-            records: renderedRecords,
+            records: filterRecords,
             fields: filterFields.common,
             emptyMessage: 'Nenhum nome popular encontrado.',
             idPrefix: 'fauna-common-name',
@@ -218,14 +351,23 @@
         function updateStatus(count) {
             filterStatus.classList.toggle('is-empty', count === 0);
             if (count === 0) {
-                filterStatus.textContent = 'Nenhuma ocorrência corresponde à pesquisa (0 de '
-                    + formatCount(renderedRecords.length) + ' pontos/ocorrências).';
+                filterStatus.textContent = tileSource
+                    ? 'Nenhuma ocorrência corresponde à pesquisa na área visível (0 de '
+                        + formatCount(renderedRecords.length) + ' carregadas; '
+                        + formatCount(tileSource.featureCount) + ' no conjunto).'
+                    : 'Nenhuma ocorrência corresponde à pesquisa (0 de '
+                        + formatCount(renderedRecords.length) + ' pontos/ocorrências).';
                 return;
             }
-            filterStatus.textContent = formatCount(count)
-                + (count === 1 ? ' ocorrência encontrada' : ' ocorrências encontradas')
-                + ' — exibindo ' + formatCount(count) + ' pontos de '
-                + formatCount(renderedRecords.length) + ' ocorrências.';
+            filterStatus.textContent = tileSource
+                ? formatCount(count) + (count === 1 ? ' ocorrência encontrada' : ' ocorrências encontradas')
+                    + ' na área visível — ' + formatCount(count) + ' de '
+                    + formatCount(renderedRecords.length) + ' registros carregados '
+                    + '(' + formatCount(tileSource.featureCount) + ' no conjunto).'
+                : formatCount(count)
+                    + (count === 1 ? ' ocorrência encontrada' : ' ocorrências encontradas')
+                    + ' — exibindo ' + formatCount(count) + ' pontos de '
+                    + formatCount(renderedRecords.length) + ' ocorrências.';
         }
 
         function updateMap(matchingRecords) {
@@ -244,10 +386,174 @@
                 filterStatus.textContent = 'A data inicial deve ser anterior ou igual à data final.';
                 return false;
             }
+            if (tileSource && map.getZoom() <= tileSource.clusterMaxZoom
+                && (filters.species.query || filters.commonName.query
+                    || filters.taxonomicClass || filters.dateFrom !== null || filters.dateTo !== null
+                    || filters.city || filters.segment || filters.institution || filters.condition
+                    || filters.sex || filters.developmentStage || filters.threatened)) {
+                filterStatus.classList.remove('is-empty');
+                filterStatus.textContent = 'Aproxime até o nível ' + tileSource.detailZoom
+                    + ' para aplicar os filtros às ocorrências na área visível.';
+                map.setZoom(tileSource.detailZoom);
+                return true;
+            }
+            if (tileSource && map.getZoom() <= tileSource.clusterMaxZoom) {
+                updateTileViewport();
+                return true;
+            }
             updateMap(renderedRecords.filter(function (record) {
                 return matchesRecord(record.properties, filters);
             }));
             return true;
+        }
+
+        var clusterSummaryLayer = tileSource ? global.L.layerGroup().addTo(map) : null;
+        var tileRequestGeneration = 0;
+        function viewportTiles(zoom) {
+            var bounds = map.getBounds();
+            var northWest = map.project(bounds.getNorthWest(), zoom);
+            var southEast = map.project(bounds.getSouthEast(), zoom);
+            var maximumTile = Math.pow(2, zoom) - 1;
+            var minimumX = Math.max(0, Math.floor(northWest.x / 256) - 1);
+            var maximumX = Math.min(maximumTile, Math.floor(southEast.x / 256) + 1);
+            var minimumY = Math.max(0, Math.floor(northWest.y / 256) - 1);
+            var maximumY = Math.min(maximumTile, Math.floor(southEast.y / 256) + 1);
+            var tiles = [];
+            for (var x = minimumX; x <= maximumX; x += 1) {
+                for (var y = minimumY; y <= maximumY; y += 1) {
+                    tiles.push({ x: x, y: y });
+                }
+            }
+            return tiles;
+        }
+
+        function makeClusterMarker(feature) {
+            var properties = feature.properties;
+            var count = Number(properties.cluster_count);
+            if (!Number.isInteger(count) || count < 1) {
+                throw new Error('Um agrupamento MVT contém uma contagem inválida.');
+            }
+            var size = count < 10 ? 'small' : count < 100 ? 'medium' : 'large';
+            var icon = global.L.divIcon({
+                className: 'marker-cluster marker-cluster-' + size,
+                html: '<div><span>' + formatCount(count) + '</span></div>',
+                iconSize: [40, 40]
+            });
+            var coordinates = feature.geometry.coordinates;
+            var marker = global.L.marker([coordinates[1], coordinates[0]], {
+                icon: icon,
+                title: formatCount(count) + ' ocorrências agrupadas'
+            });
+            marker.on('click', function () {
+                map.setView(marker.getLatLng(), Math.min(
+                    map.getZoom() + 2,
+                    tileSource.detailZoom
+                ));
+            });
+            return marker;
+        }
+
+        function updateTileViewport() {
+            if (!tileSource) {
+                return;
+            }
+            var generation = ++tileRequestGeneration;
+            var mapZoom = Math.floor(map.getZoom());
+            var isClusterZoom = mapZoom <= tileSource.clusterMaxZoom;
+            var tileZoom = isClusterZoom
+                ? Math.max(tileSource.minZoom, mapZoom)
+                : tileSource.detailZoom;
+            var requestedTiles = viewportTiles(tileZoom);
+            filterStatus.classList.remove('is-empty');
+            filterStatus.textContent = isClusterZoom
+                ? 'Carregando os agrupamentos da área visível…'
+                : 'Carregando ocorrências da área visível…';
+
+            Promise.all(requestedTiles.map(function (tile) {
+                return global.APABFR2.loadVectorTile(
+                    'ocorrencias_fauna_individual_2015_2025',
+                    tileZoom,
+                    tile.x,
+                    tile.y
+                );
+            })).then(function (tileFeatures) {
+                if (generation !== tileRequestGeneration) {
+                    return;
+                }
+                var features = tileFeatures.reduce(function (all, current) {
+                    return all.concat(current);
+                }, []);
+                var visibleBounds = map.getBounds();
+                sourceLayer.clearLayers();
+                cluster.clearLayers();
+                clusterSummaryLayer.clearLayers();
+
+                if (isClusterZoom) {
+                    var clusterCount = 0;
+                    features.forEach(function (feature) {
+                        if (!feature.properties.__cluster
+                            || !visibleBounds.contains([
+                                feature.geometry.coordinates[1],
+                                feature.geometry.coordinates[0]
+                            ])) {
+                            return;
+                        }
+                        clusterCount += Number(feature.properties.cluster_count);
+                        clusterSummaryLayer.addLayer(makeClusterMarker(feature));
+                    });
+                    filterStatus.classList.remove('is-empty');
+                    filterStatus.textContent = formatCount(clusterCount)
+                        + ' ocorrências resumidas em ' + formatCount(clusterSummaryLayer.getLayers().length)
+                        + ' agrupamentos na área visível. Aproxime para consultar os pontos individuais.';
+                    return;
+                }
+
+                var visibleFeatures = [];
+                var seenIds = new Set();
+                features.forEach(function (feature) {
+                    if (feature.properties.__cluster
+                        || !visibleBounds.contains([
+                            feature.geometry.coordinates[1],
+                            feature.geometry.coordinates[0]
+                        ])) {
+                        return;
+                    }
+                    var identifier = String(feature.properties['Identificador da ocorrência'] || '');
+                    if (!identifier || seenIds.has(identifier)) {
+                        return;
+                    }
+                    seenIds.add(identifier);
+                    visibleFeatures.push(feature);
+                });
+                var visibleCollection = {
+                    type: 'FeatureCollection',
+                    features: visibleFeatures
+                };
+                global.json_OcorrnciasdeFaunaindividual_1 = visibleCollection;
+                sourceLayer.addData(visibleCollection);
+                renderedRecords = [];
+                sourceLayer.eachLayer(function (featureLayer) {
+                    var feature = featureLayer.feature;
+                    if (!feature || !feature.properties) {
+                        throw new Error('Uma ocorrência MVT não possui seus atributos originais.');
+                    }
+                    renderedRecords.push({
+                        layer: featureLayer,
+                        properties: feature.properties
+                    });
+                });
+                applyFilters();
+            }).catch(function (error) {
+                if (generation !== tileRequestGeneration) {
+                    return;
+                }
+                sourceLayer.clearLayers();
+                cluster.clearLayers();
+                clusterSummaryLayer.clearLayers();
+                filterStatus.classList.add('is-empty');
+                filterStatus.textContent = 'Não foi possível carregar os tiles de ocorrências: ' + error.message;
+                console.error('Falha ao carregar os tiles MVT da área visível.', error);
+            });
         }
 
         function updateNavigationClearance() {
@@ -262,7 +568,12 @@
             return clearance;
         }
 
-        var overviewBounds = sourceLayer.getBounds();
+        var overviewBounds = tileSource
+            ? global.L.latLngBounds(
+                [tileSource.bounds[1], tileSource.bounds[0]],
+                [tileSource.bounds[3], tileSource.bounds[2]]
+            )
+            : sourceLayer.getBounds();
         function fitOverview() {
             if (overviewBounds.isValid()) {
                 map.fitBounds(overviewBounds, {
@@ -354,8 +665,12 @@
             filterForm.reset();
             speciesSearch.clear();
             commonNameSearch.clear();
-            updateMap(renderedRecords);
             fitOverview();
+            if (tileSource) {
+                updateTileViewport();
+            } else {
+                updateMap(renderedRecords);
+            }
         });
 
         welcomeClose.addEventListener('click', closeWelcome);
@@ -376,14 +691,31 @@
                 }
             }
         });
-        global.addEventListener('resize', updateNavigationClearance);
+        global.addEventListener('resize', function () {
+            updateNavigationClearance();
+            if (tileSource) {
+                updateTileViewport();
+            }
+        });
         if (global.visualViewport) {
-            global.visualViewport.addEventListener('resize', updateNavigationClearance);
+            global.visualViewport.addEventListener('resize', function () {
+                updateNavigationClearance();
+                if (tileSource) {
+                    updateTileViewport();
+                }
+            });
         }
 
         updateNavigationClearance();
-        updateStatus(renderedRecords.length);
+        if (tileSource) {
+            map.on('moveend', updateTileViewport);
+        } else {
+            updateStatus(renderedRecords.length);
+        }
         fitOverview();
+        if (tileSource) {
+            updateTileViewport();
+        }
         try {
             if (global.sessionStorage.getItem(sessionWelcomeKey) === 'true') {
                 welcome.hidden = true;
