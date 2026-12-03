@@ -165,11 +165,15 @@
                 researchLink.href = buildLegalResearchUrl(record);
                 researchLink.target = '_blank';
                 researchLink.rel = 'noopener noreferrer';
-                researchLink.textContent = 'Pesquisar norma';
+                var researchIcon = document.createElement('i');
+                researchIcon.className = 'fas fa-search';
+                researchIcon.setAttribute('aria-hidden', 'true');
+                researchLink.appendChild(researchIcon);
                 researchLink.setAttribute(
                     'aria-label',
                     'Pesquisar ' + record.legalName + ' e sua descrição na web'
                 );
+                researchLink.title = researchLink.getAttribute('aria-label');
                 researchLink.addEventListener('click', function (event) {
                     event.stopPropagation();
                 });

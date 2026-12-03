@@ -17,19 +17,6 @@
         });
     }
 
-    function geometryLabel(geometry) {
-        if (!geometry) {
-            return 'geometria indisponível';
-        }
-        if (geometry.type === 'LineString' || geometry.type === 'MultiLineString') {
-            return 'linha';
-        }
-        if (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon') {
-            return 'polígono';
-        }
-        return 'geometria';
-    }
-
     function pointOnSegment(point, start, end) {
         var dx = end[0] - start[0];
         var dy = end[1] - start[1];
@@ -195,11 +182,6 @@
                 var entry = {
                     id: sourceId,
                     name: legalName,
-                    description: String(properties['Legenda'] || '').trim() &&
-                        String(properties['Legenda']).trim() !== String(properties.ID)
-                        ? String(properties['Legenda']).trim()
-                        : String(properties['Descrição'] || '').trim(),
-                    geometryKind: geometryLabel(feature.geometry),
                     category: categoryKey,
                     categoryOrder: specOrder,
                     order: spec.categoryOrderOverrides &&
@@ -246,18 +228,16 @@
             var displayName = entry.name;
             if (/^portaria ibama\/sc n° 54-n, de 9 de junho de 1999$/i.test(displayName)) {
                 displayName = 'Portaria IBAMA/SC N° 54-N, de 9 de junho de 1999';
+            } else if (entry.fid === '22' &&
+                normalizeLegalName(displayName) ===
+                    normalizeLegalName('Lei Municipal Laguna nº 1998, de 18 de junho de 2018')) {
+                displayName = 'Lei Municipal Laguna nº 1.998, de 18 de junho de 2018';
             }
             entry.label = entry.symbols.map(function (image) {
                 return '<img src="legend/' + escapeHtml(image) +
                     '?v=2" alt="" aria-hidden="true" />';
             }).join(' ') + ' <span class="instrument-legal-name">' +
                 escapeHtml(displayName) + '</span>' +
-                (entry.description
-                    ? ' <span class="instrument-legal-description">— ' +
-                        escapeHtml(entry.description) + '</span>'
-                    : '') +
-                ' <span class="instrument-legal-geometry">[' +
-                    escapeHtml(entry.geometryKind) + ']</span>' +
                 (entry.pendingGeometry
                     ? ' <span class="instrument-legal-pending">(geometria pendente de validação)</span>'
                     : '');

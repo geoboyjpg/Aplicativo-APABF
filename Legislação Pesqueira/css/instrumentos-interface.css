@@ -167,11 +167,16 @@
 }
 
 .instrument-research-link {
-    display: inline-block;
-    margin-top: 4px;
+    display: inline-flex;
+    margin-left: 6px;
+    align-items: center;
     color: #125f5f;
-    font-size: 11px;
-    text-decoration: underline;
+    font-size: 12px;
+    text-decoration: none;
+}
+
+.instrument-research-link:hover {
+    color: #0876a5;
 }
 
 .instrument-research-link:focus-visible {
