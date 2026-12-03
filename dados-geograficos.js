@@ -532,6 +532,54 @@
         updateLegend();
     }
 
+    function mapCatalogLayers(categories, mapLayers) {
+        // Join friendly labels to the loader's raw catalog records by folder and table.
+        var metadataByLayer = new Map();
+        categories.forEach(function (category) {
+            category.layers.forEach(function (layer) {
+                var key = category.folder.toLocaleLowerCase('pt-BR') + '\u0000' +
+                    layer.table.toLocaleLowerCase('pt-BR');
+                metadataByLayer.set(key, {
+                    folder: category.folder,
+                    label: category.label,
+                    name: layer.name
+                });
+            });
+        });
+
+        var availableByFolder = new Map();
+        mapLayers.forEach(function (mapLayer) {
+            if (!mapLayer || typeof mapLayer.tabela !== 'string' || typeof mapLayer.pasta !== 'string') {
+                return;
+            }
+            var folder = mapLayer.pasta.split('/')[0];
+            var key = folder.toLocaleLowerCase('pt-BR') + '\u0000' +
+                mapLayer.tabela.toLocaleLowerCase('pt-BR');
+            var metadata = metadataByLayer.get(key);
+            if (!metadata) {
+                return;
+            }
+            if (!availableByFolder.has(metadata.folder)) {
+                availableByFolder.set(metadata.folder, {
+                    folder: metadata.folder,
+                    label: metadata.label,
+                    layers: []
+                });
+            }
+            availableByFolder.get(metadata.folder).layers.push({
+                name: metadata.name,
+                table: mapLayer.tabela,
+                sourceLayer: mapLayer
+            });
+        });
+
+        return categories.map(function (category) {
+            return availableByFolder.get(category.folder);
+        }).filter(function (category) {
+            return Boolean(category && category.layers.length);
+        });
+    }
+
     function renderLayers(categories) {
         var legend = layerList.querySelector('legend');
         layerList.replaceChildren();
@@ -544,30 +592,21 @@
         var layerIndex = 0;
         var availableCount = 0;
         categories.forEach(function (category) {
-            var mapLayers = category.layers.filter(function (layer) {
-                return layer.formats.some(function (format) {
-                    return format.key === 'geojson';
-                });
-            });
-            if (!mapLayers.length) {
-                return;
-            }
-
             var group = document.createElement('details');
             var heading = document.createElement('summary');
             var groupLayers = document.createElement('div');
             group.className = 'geo-layer-group';
             group.dataset.folder = category.folder;
-            group.open = mapLayers.some(function (layer) {
+            group.open = category.layers.some(function (layer) {
                 return Boolean((config.definitions[layer.table] || {}).initiallyVisible);
             });
             heading.className = 'geo-layer-group-title';
-            heading.textContent = category.label + ' (' + mapLayers.length + ')';
+            heading.textContent = category.label + ' (' + category.layers.length + ')';
             groupLayers.className = 'geo-layer-group-items';
             group.appendChild(heading);
 
-            mapLayers.forEach(function (catalogLayer) {
-                var path = catalogLayer.table;
+            category.layers.forEach(function (catalogLayer) {
+                var path = catalogLayer.sourceLayer.tabela;
                 var configured = config.definitions[path] || {};
                 var definition = {
                     name: catalogLayer.name,
@@ -666,15 +705,15 @@
 
     function loadCatalog() {
         catalogStatus.textContent = 'Consultando catálogo de camadas…';
-        window.APABFR2.getCatalog().then(function (data) {
-            var catalog = window.DADOS_GEOGRAFICOS_CATALOGO.parse(data, downloadBaseUrl);
-            renderLayers(catalog.categories);
-            var layerCount = catalog.categories.reduce(function (count, category) {
-                return count + category.layers.filter(function (layer) {
-                    return layer.formats.some(function (format) {
-                        return format.key === 'geojson';
-                    });
-                }).length;
+        Promise.all([
+            window.APABFR2.getCatalog(),
+            window.APABFR2.listLayers()
+        ]).then(function (results) {
+            var catalog = window.DADOS_GEOGRAFICOS_CATALOGO.parse(results[0], downloadBaseUrl);
+            var categories = mapCatalogLayers(catalog.categories, results[1]);
+            renderLayers(categories);
+            var layerCount = categories.reduce(function (count, category) {
+                return count + category.layers.length;
             }, 0);
             catalogStatus.textContent = layerCount
                 ? layerCount + (layerCount === 1 ? ' camada disponível.' : ' camadas disponíveis.')
