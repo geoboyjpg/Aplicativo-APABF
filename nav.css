@@ -1,4 +1,5 @@
 .nav-bar {
+    --nav-bar-background: linear-gradient(135deg, rgba(18, 95, 95, 0.94), rgba(18, 95, 95, 0.74));
     position: fixed !important;
     right: 16px !important;
     bottom: 18px !important;
@@ -13,10 +14,11 @@
     margin: 0 auto !important;
     padding: 12px 18px !important;
     box-sizing: border-box !important;
-    background: linear-gradient(135deg, rgba(18, 95, 95, 0.94), rgba(18, 95, 95, 0.74)) !important;
+    background: var(--nav-bar-background) !important;
     border-radius: 20px 20px 28px 28px !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34) !important;
     font-family: Arial, sans-serif !important;
+    overflow: visible !important;
 }
 
 body:has(.nav-bar):not(.map-ui) {
@@ -33,7 +35,7 @@ body:has(.nav-bar):not(.map-ui) {
     justify-content: center !important;
     gap: 4px !important;
     padding: 0 5px !important;
-    color: #ffffff !important;
+    color: #CBE7E1 !important;
     font-size: inherit !important;
     background: transparent !important;
     border: 0 !important;
@@ -41,37 +43,62 @@ body:has(.nav-bar):not(.map-ui) {
     border-radius: 18px !important;
     box-shadow: none !important;
     flex: 1 1 0 !important;
+    overflow: visible !important;
 }
 
 .nav-bar .nav-btn-icon {
     display: grid !important;
+    position: relative !important;
     width: 46px !important;
     height: 46px !important;
     place-items: center !important;
-    color: #125F5F !important;
+    isolation: isolate;
+    color: #CBE7E1 !important;
     font-size: 1.15rem !important;
-    background: #ffffff !important;
+    background: transparent !important;
     border-radius: 50% !important;
-    transition: transform 0.2s ease, background 0.2s ease !important;
+    transition: transform 0.22s ease, color 0.22s ease !important;
+}
+
+.nav-bar .nav-btn-icon::before {
+    position: absolute;
+    z-index: -1;
+    inset: -3px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(203, 231, 225, 0.32), rgba(130, 201, 188, 0.16) 48%, transparent 74%);
+    content: "";
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.72);
+    transition: opacity 0.22s ease, transform 0.22s ease;
 }
 
 .nav-bar .nav-btn-icon i {
-    color: #125F5F !important;
+    color: inherit !important;
+    transition: color 0.22s ease !important;
 }
 
 .nav-bar .nav-btn-label {
     display: block !important;
-    color: #ffffff !important;
+    color: #CBE7E1 !important;
     font-size: 0.74rem !important;
     font-weight: 700 !important;
     line-height: 1.1 !important;
     white-space: nowrap !important;
+    transition: color 0.22s ease !important;
 }
 
 .nav-bar .nav-btn:hover .nav-btn-icon,
 .nav-bar .nav-btn:focus-visible .nav-btn-icon {
-    background: #ffffff !important;
-    transform: translateY(-3px);
+    color: #ffffff !important;
+    transform: translateY(-2px);
+}
+
+.nav-bar .nav-btn:hover .nav-btn-icon i,
+.nav-bar .nav-btn:focus-visible .nav-btn-icon i,
+.nav-bar .nav-btn:hover .nav-btn-label,
+.nav-bar .nav-btn:focus-visible .nav-btn-label {
+    color: #ffffff !important;
 }
 
 /* Shared glass treatment for map controls and sidebars. */
@@ -103,8 +130,41 @@ body:has(.nav-bar):not(.map-ui) {
 }
 
 .nav-bar .nav-btn.is-active .nav-btn-icon {
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.28), 0 5px 12px rgba(0, 0, 0, 0.24);
-    transform: scale(1.05);
+    color: #ffffff !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: translateY(-10px);
+}
+
+.nav-bar .nav-btn.is-active {
+    position: relative;
+    z-index: 1;
+}
+
+.nav-bar .nav-btn.is-active::before {
+    position: absolute;
+    z-index: -1;
+    top: -32px;
+    left: 50%;
+    width: 88px;
+    height: 40px;
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    background: var(--nav-bar-background);
+    clip-path: inset(0 0 50% 0);
+    content: "";
+    pointer-events: none;
+    transform: translateX(-50%);
+    transition: transform 0.22s ease;
+}
+
+.nav-bar .nav-btn.is-active .nav-btn-icon::before {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.nav-bar .nav-btn.is-active .nav-btn-icon i,
+.nav-bar .nav-btn.is-active .nav-btn-label {
+    color: #ffffff !important;
 }
 
 .nav-bar .nav-btn:focus-visible {
@@ -263,6 +323,16 @@ body.challenge-page:has(.nav-bar) {
     .nav-bar .nav-btn:last-child .nav-btn-label {
         font-size: 0.55rem !important;
         max-width: 72px;
+    }
+
+    .nav-bar .nav-btn.is-active::before {
+        top: -27px;
+        width: 64px;
+        height: 36px;
+    }
+
+    .nav-bar .nav-btn.is-active .nav-btn-icon {
+        transform: translateY(-8px);
     }
 
     .page-footer {

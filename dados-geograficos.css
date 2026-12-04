@@ -23,29 +23,36 @@ body {
 }
 
 body {
-    overflow: hidden;
-    color: var(--geo-ink);
-    background: var(--geo-page);
-}
-
-.geo-page {
     display: flex;
     height: 100vh;
     height: 100dvh;
     flex-direction: column;
     overflow: hidden;
-    padding: 0 clamp(14px, 3vw, 36px) 104px;
+    color: var(--geo-ink);
+    background: var(--geo-page);
+}
+
+body:has(.geo-page):not(.map-ui) {
+    padding-bottom: 0;
+}
+
+.geo-page {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 16px clamp(14px, 3vw, 36px) 120px;
 }
 
 .geo-header {
-    display: flex;
-    width: 100vw;
+    display: grid;
+    width: 100%;
     min-height: 88px;
     align-items: center;
-    justify-content: space-between;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 20px;
     flex: 0 0 auto;
-    margin: 0 0 16px calc(50% - 50vw);
     padding: 12px clamp(16px, 3vw, 38px);
     color: #ffffff;
     background: linear-gradient(120deg, var(--geo-green-dark), var(--geo-green));
@@ -53,77 +60,44 @@ body {
 }
 
 .geo-brand {
-    display: flex;
-    flex: 1 1 40%;
+    grid-column: 2;
+    grid-row: 1;
     min-width: 0;
-    align-items: center;
-    gap: 14px;
+    text-align: center;
 }
 
-.geo-brand-logo {
-    width: 52px;
-    height: 52px;
-    flex: 0 0 auto;
-    object-fit: contain;
-    padding: 4px;
-    background: rgba(255, 255, 255, 0.96);
-    border-radius: 12px;
-}
-
-.geo-heading {
-    min-width: 0;
-}
-
-.geo-heading h1 {
+.geo-brand h1 {
     margin: 0;
     font-size: clamp(1.2rem, 2.3vw, 1.75rem);
     line-height: 1.2;
 }
 
-.geo-heading h1 i {
+.geo-brand h1 i {
     margin-right: 8px;
     color: #b9ece3;
 }
 
-.geo-heading p {
+.geo-brand p {
     margin: 5px 0 0;
     color: #d4e9e6;
     font-size: 0.88rem;
     line-height: 1.35;
 }
 
-.geo-header-context {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    color: #d4e9e6;
-    font-size: 0.85rem;
-    white-space: nowrap;
-}
-
-.geo-header-context i {
-    color: #b9ece3;
-}
-
 .geo-header-actions {
     display: flex;
-    flex: 0 1 auto;
-    min-width: 0;
+    grid-column: 3;
+    grid-row: 1;
+    flex: 0 0 auto;
     align-items: center;
-    gap: 20px;
+    justify-self: end;
 }
 
 .geo-institutional {
     display: flex;
-    flex: 0 1 auto;
     align-items: center;
     gap: 12px;
     padding: 7px 12px;
-    color: #263238;
-    font-size: 0.68rem;
-    line-height: 1.3;
     background: rgba(255, 255, 255, 0.96);
     border: 1px solid rgba(255, 255, 255, 0.72);
     border-radius: 12px;
@@ -132,7 +106,6 @@ body {
 
 .geo-institutional-logos {
     display: flex;
-    flex: 0 0 auto;
     align-items: center;
     gap: 9px;
 }
@@ -144,41 +117,27 @@ body {
 }
 
 .geo-institutional-logo--apabf {
-    width: 42px;
+    width: 58px;
     height: 42px;
 }
 
 .geo-institutional-logo--icmbio {
-    width: 72px;
-    height: 38px;
-}
-
-.geo-institutional-text {
-    min-width: 0;
-}
-
-.geo-institutional-text p {
-    margin: 2px 0;
-}
-
-.geo-institutional-motto {
-    color: #263238;
-    font-size: 0.76rem;
-    font-style: italic;
-    font-weight: 700;
-    white-space: nowrap;
+    width: 78px;
+    height: 42px;
 }
 
 .geo-home-link {
     display: inline-flex;
+    grid-column: 1;
+    grid-row: 1;
     flex: 0 0 auto;
     align-items: center;
     gap: 8px;
-    padding: 4px 0;
     color: #eafffa;
     font-size: 0.92rem;
     font-weight: 700;
     text-decoration: none;
+    justify-self: start;
 }
 
 .geo-home-link:hover {
@@ -1088,46 +1047,41 @@ body {
 }
 
 @media (max-width: 1180px) {
-    .geo-header-context {
-        display: none;
+    .geo-header {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .geo-brand {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        justify-self: center;
+    }
+
+    .geo-header-actions {
+        grid-column: 2;
+        grid-row: 2;
+    }
+
+    .geo-home-link {
+        grid-column: 1;
+        grid-row: 2;
     }
 }
 
 @media (max-width: 760px) {
     .geo-page {
-        padding: 0 10px 100px;
+        padding: 10px 10px 100px;
     }
 
     .geo-header {
         min-height: 76px;
-        flex-wrap: wrap;
         gap: 8px;
-        margin-bottom: 11px;
         padding: 10px 12px;
     }
 
-    .geo-brand {
-        flex: 1 1 100%;
-        gap: 8px;
-    }
-
-    .geo-brand-logo {
-        width: 42px;
-        height: 42px;
-        border-radius: 9px;
-    }
-
-    .geo-header-actions {
-        width: 100%;
-        justify-content: space-between;
-        gap: 8px;
-    }
-
     .geo-institutional {
-        flex: 1 1 auto;
-        gap: 8px;
+        gap: 6px;
         padding: 5px 8px;
-        font-size: 0.64rem;
     }
 
     .geo-institutional-logos {
@@ -1135,28 +1089,20 @@ body {
     }
 
     .geo-institutional-logo--apabf {
-        width: 34px;
-        height: 34px;
-    }
-
-    .geo-institutional-logo--icmbio {
-        width: 58px;
+        width: 44px;
         height: 32px;
     }
 
-    .geo-institutional-motto {
-        font-size: 0.7rem;
+    .geo-institutional-logo--icmbio {
+        width: 60px;
+        height: 32px;
     }
 
-    .geo-institutional-text p:last-child {
-        font-size: 0.6rem;
-    }
-
-    .geo-heading h1 {
+    .geo-brand h1 {
         font-size: clamp(1.05rem, 4.5vw, 1.35rem);
     }
 
-    .geo-heading p {
+    .geo-brand p {
         font-size: 0.75rem;
     }
 
@@ -1242,7 +1188,7 @@ body {
     }
 
     .geo-institutional {
-        gap: 5px;
+        gap: 3px;
         padding: 4px 6px;
     }
 
@@ -1251,24 +1197,16 @@ body {
     }
 
     .geo-institutional-logo--apabf {
-        width: 30px;
-        height: 30px;
+        width: 38px;
+        height: 28px;
     }
 
     .geo-institutional-logo--icmbio {
         width: 50px;
-        height: 30px;
+        height: 28px;
     }
 
-    .geo-institutional-motto {
-        white-space: normal;
-    }
-
-    .geo-institutional-text p:last-child {
-        font-size: 0.56rem;
-    }
-
-    .geo-heading p {
+    .geo-brand p {
         font-size: 0.68rem;
     }
 

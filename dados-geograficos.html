@@ -9,7 +9,7 @@
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
         <link rel="stylesheet" href="Zoneamento%20APABF/css/L.Control.Locate.min.css">
         <link rel="stylesheet" href="nav.css">
-        <link rel="stylesheet" href="dados-geograficos.css">
+        <link rel="stylesheet" href="dados-geograficos.css?v=20261204-layout">
         <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
         <script src="apabf-r2-geodata.js" defer></script>
@@ -20,37 +20,24 @@
         <script src="dados-geograficos.js" defer></script>
     </head>
     <body>
-        <main class="geo-page">
-            <header class="geo-header">
-                <div class="geo-brand">
-                    <img class="geo-brand-logo" src="logos/APA%20da%20Baleia%20Franca.png" alt="Logo da APA da Baleia Franca">
-                    <div class="geo-heading">
-                        <h1><i class="fas fa-map" aria-hidden="true"></i> Dados Geográficos</h1>
-                        <p>Informações territoriais, ambientais e de gestão da APA da Baleia Franca</p>
-                    </div>
+        <header class="geo-header">
+            <a class="geo-home-link" href="index.html">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i>
+                <span>Início</span>
+            </a>
+            <div class="geo-brand">
+                <h1><i class="fas fa-map" aria-hidden="true"></i> Dados Geográficos</h1>
+                <p>Informações territoriais, ambientais e de gestão da APA da Baleia Franca</p>
+            </div>
+            <div class="geo-header-actions">
+                <div class="geo-institutional" aria-label="Logotipos institucionais">
+                    <img src="logos/APA%20da%20Baleia%20Franca.png" alt="APA da Baleia Franca" class="geo-institutional-logo geo-institutional-logo--apabf">
+                    <img src="logos/icmbio%20horizontal%401000x-8.png" alt="ICMBio" class="geo-institutional-logo geo-institutional-logo--icmbio">
                 </div>
-                <div class="geo-header-context" aria-hidden="true">
-                    <i class="fas fa-globe-americas"></i>
-                    <span>Consulta e exploração territorial</span>
-                </div>
-                <div class="geo-header-actions">
-                    <div class="geo-institutional" aria-label="Identificação institucional">
-                        <div class="geo-institutional-logos">
-                            <img src="logos/APA%20da%20Baleia%20Franca.png" alt="APA da Baleia Franca" class="geo-institutional-logo geo-institutional-logo--apabf">
-                            <img src="logos/icmbio%20horizontal%401000x-8.png" alt="ICMBio" class="geo-institutional-logo geo-institutional-logo--icmbio">
-                        </div>
-                        <div class="geo-institutional-text">
-                            <p class="geo-institutional-motto">Cuidar da natureza com as pessoas</p>
-                            <p>APA da Baleia Franca – ICMBio</p>
-                        </div>
-                    </div>
-                    <a class="geo-home-link" href="index.html">
-                        <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                        <span>Início</span>
-                    </a>
-                </div>
-            </header>
+            </div>
+        </header>
 
+        <main class="geo-page">
             <section class="geo-workspace" aria-label="Camadas geográficas e mapa interativo">
                 <aside class="geo-panel" aria-labelledby="geo-panel-title">
                     <div class="geo-panel-content">
