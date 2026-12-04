@@ -11,6 +11,9 @@
     var catalogStatus = document.getElementById('geo-catalog-status');
     var layerSearch = document.getElementById('geo-layer-search');
     var layerNoResults = document.getElementById('geo-layer-no-results');
+    var downloadDialog = document.getElementById('geo-download-dialog');
+    var downloadOpenButton = document.getElementById('geo-download-open');
+    var downloadCloseButton = document.getElementById('geo-download-close');
     var downloadCatalogStatus = document.getElementById('geo-download-catalog-status');
     var downloadCatalogMeta = document.getElementById('geo-download-catalog-meta');
     var downloadCategories = document.getElementById('geo-download-categories');
@@ -708,6 +711,13 @@
         updateLegend();
     });
     layerSearch.addEventListener('input', filterLayers);
+    downloadOpenButton.addEventListener('click', function () {
+        downloadDialog.showModal();
+    });
+    downloadCloseButton.addEventListener('click', function () {
+        downloadDialog.close();
+        downloadOpenButton.focus();
+    });
     downloadSelectedButton.addEventListener('click', function () {
         var jobs = Array.from(downloadCategories.querySelectorAll('.geo-download-format input:checked')).map(function (input) {
             return {
