@@ -20,6 +20,7 @@
     var downloadSelectedButton = document.getElementById('geo-download-selected');
     var downloadStatus = document.getElementById('geo-download-status');
     var downloadBaseUrl = window.APABFR2.fileBaseUrl;
+    var downloadInProgress = false;
 
     map.createPane('pane_GoogleSatellite');
     map.getPane('pane_GoogleSatellite').style.zIndex = 200;
@@ -44,18 +45,6 @@
     locateButton.title = 'Centralizar';
     locateButton.appendChild(locateLabel);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
-
-    function setDownloadControlDisabled(control, disabled) {
-        if (control.tagName === 'A') {
-            if (disabled) {
-                control.setAttribute('aria-disabled', 'true');
-            } else {
-                control.removeAttribute('aria-disabled');
-            }
-        } else {
-            control.disabled = disabled;
-        }
-    }
 
     function describeValue(value) {
         if (value === null || value === undefined || value === '') {
@@ -202,6 +191,7 @@
                 var item = document.createElement('article');
                 var title = document.createElement('h4');
                 item.className = 'geo-download-layer';
+                item.dataset.archiveFolder = layer.name;
                 title.className = 'geo-download-layer-title';
                 title.textContent = layer.name;
                 item.appendChild(title);
@@ -251,10 +241,12 @@
                         return {
                             url: input.dataset.url,
                             filename: input.dataset.filename,
+                            format: input.value,
+                            layerFolder: item.dataset.archiveFolder,
                             status: layerStatus
                         };
                     });
-                    downloadFilesSequentially(jobs, layerButton, layerStatus);
+                    downloadSelectedAsZip(jobs, layerStatus);
                 });
                 item.appendChild(layerButton);
                 item.appendChild(layerStatus);
@@ -269,60 +261,60 @@
         downloadSelectedButton.disabled = !downloadCategories.querySelector('.geo-download-format input:checked');
     }
 
-    function downloadFilesSequentially(jobs, button, status) {
+    function downloadSelectedAsZip(jobs, status) {
         if (!jobs.length) {
             status.textContent = 'Selecione pelo menos um formato.';
             return;
         }
+        if (downloadInProgress) {
+            return;
+        }
 
-        setDownloadControlDisabled(button, true);
-        status.textContent = 'Preparando os downloads selecionados…';
-        var failures = 0;
-        var queue = Promise.resolve();
-
-        jobs.forEach(function (job, index) {
-            queue = queue.then(function () {
-                job.status.textContent = 'Preparando download…';
-                return fetch(job.url)
-                    .then(function (response) {
-                        if (!response.ok) {
-                            throw new Error('O servidor respondeu com HTTP ' + response.status + '.');
-                        }
-                        return response.blob();
-                    })
-                    .then(function (file) {
-                        var objectUrl = URL.createObjectURL(file);
-                        var link = document.createElement('a');
-                        link.href = objectUrl;
-                        link.download = job.filename;
-                        document.body.appendChild(link);
-                        link.click();
-                        link.remove();
-                        window.setTimeout(function () {
-                            URL.revokeObjectURL(objectUrl);
-                        }, 1000);
-                        job.status.textContent = 'Download iniciado: ' + job.filename;
-                    })
-                    .catch(function (error) {
-                        failures += 1;
-                        console.error('Não foi possível baixar ' + job.filename + ':', error);
-                        job.status.textContent = 'Falha no download: ' + error.message;
-                    })
-                    .then(function () {
-                        if (index < jobs.length - 1) {
-                            return new Promise(function (resolve) {
-                                window.setTimeout(resolve, 500);
-                            });
-                        }
-                    });
-            });
+        downloadInProgress = true;
+        var downloadButtons = Array.from(downloadCategories.querySelectorAll('.geo-download-button'));
+        var previousButtonStates = downloadButtons.map(function (downloadButton) {
+            return downloadButton.disabled;
         });
-
-        queue.finally(function () {
-            setDownloadControlDisabled(button, false);
-            status.textContent = failures
-                ? 'Downloads concluídos com ' + failures + (failures === 1 ? ' falha.' : ' falhas.')
-                : 'Downloads selecionados iniciados.';
+        downloadButtons.forEach(function (downloadButton) {
+            downloadButton.disabled = true;
+        });
+        status.textContent = 'Baixando e organizando os arquivos selecionados…';
+        var archivePromise;
+        try {
+            archivePromise = window.DADOS_GEOGRAFICOS_DOWNLOADS.createArchive(
+                jobs,
+                window.JSZip,
+                function (job, message) {
+                    job.status.textContent = message;
+                    status.textContent = message;
+                }
+            );
+        } catch (error) {
+            archivePromise = Promise.reject(error);
+        }
+        archivePromise.then(function (archive) {
+            var objectUrl = URL.createObjectURL(archive);
+            var link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = 'Dados_Geograficos_APABF.zip';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(function () {
+                URL.revokeObjectURL(objectUrl);
+            }, 1000);
+            status.textContent = 'Download do arquivo ZIP iniciado.';
+        }).catch(function (error) {
+            console.error('Não foi possível gerar o ZIP dos dados geográficos:', error);
+            status.textContent = 'Falha ao gerar o ZIP: ' + error.message;
+            jobs.forEach(function (job) {
+                job.status.textContent = 'Falha ao gerar o ZIP: ' + error.message;
+            });
+        }).finally(function () {
+            downloadInProgress = false;
+            downloadButtons.forEach(function (downloadButton, index) {
+                downloadButton.disabled = previousButtonStates[index];
+            });
             updateDownloadSelection();
         });
     }
@@ -723,10 +715,12 @@
             return {
                 url: input.dataset.url,
                 filename: input.dataset.filename,
+                format: input.value,
+                layerFolder: input.closest('.geo-download-layer').dataset.archiveFolder,
                 status: input.closest('.geo-download-layer').querySelector('.geo-download-status')
             };
         });
-        downloadFilesSequentially(jobs, downloadSelectedButton, downloadStatus);
+        downloadSelectedAsZip(jobs, downloadStatus);
     });
     loadDownloadCatalog();
     loadCatalog();
