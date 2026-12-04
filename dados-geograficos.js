@@ -11,9 +11,6 @@
     var catalogStatus = document.getElementById('geo-catalog-status');
     var layerSearch = document.getElementById('geo-layer-search');
     var layerNoResults = document.getElementById('geo-layer-no-results');
-    var downloadDialog = document.getElementById('geo-download-dialog');
-    var downloadOpenButton = document.getElementById('geo-download-open');
-    var downloadCloseButton = document.getElementById('geo-download-close');
     var downloadCatalogStatus = document.getElementById('geo-download-catalog-status');
     var downloadCatalogMeta = document.getElementById('geo-download-catalog-meta');
     var downloadCategories = document.getElementById('geo-download-categories');
@@ -226,7 +223,6 @@
                         var label = document.createElement('label');
                         var checkbox = document.createElement('input');
                         var formatName = document.createElement('span');
-                        var link = document.createElement('a');
                         option.className = 'geo-download-format';
                         checkbox.type = 'checkbox';
                         checkbox.value = format.key;
@@ -237,25 +233,7 @@
                         label.appendChild(checkbox);
                         formatName.textContent = format.label;
                         label.appendChild(formatName);
-                        link.setAttribute('aria-label', 'Baixar ' + format.label + ' da camada ' + layer.name);
-                        link.className = 'geo-download-button';
-                        link.href = format.url;
-                        link.target = '_blank';
-                        link.rel = 'noopener noreferrer';
-                        link.textContent = 'Baixar';
-                        link.addEventListener('click', function (event) {
-                            event.preventDefault();
-                            if (link.getAttribute('aria-disabled') === 'true') {
-                                return;
-                            }
-                            downloadFilesSequentially([{
-                                url: format.url,
-                                filename: format.filename,
-                                status: layerStatus
-                            }], link, layerStatus);
-                        });
                         option.appendChild(label);
-                        option.appendChild(link);
                         formats.appendChild(option);
                     });
                     item.appendChild(formats);
@@ -730,13 +708,6 @@
         updateLegend();
     });
     layerSearch.addEventListener('input', filterLayers);
-    downloadOpenButton.addEventListener('click', function () {
-        downloadDialog.showModal();
-    });
-    downloadCloseButton.addEventListener('click', function () {
-        downloadDialog.close();
-        downloadOpenButton.focus();
-    });
     downloadSelectedButton.addEventListener('click', function () {
         var jobs = Array.from(downloadCategories.querySelectorAll('.geo-download-format input:checked')).map(function (input) {
             return {

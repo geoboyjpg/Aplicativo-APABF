@@ -15,21 +15,24 @@
 html,
 body {
     min-width: 320px;
-    min-height: 100%;
+    height: 100%;
     margin: 0;
     font-family: Arial, sans-serif;
 }
 
 body {
+    overflow: hidden;
     color: var(--geo-ink);
     background: linear-gradient(135deg, #146666 0%, #0f5252 100%);
 }
 
 .geo-page {
     display: flex;
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
     flex-direction: column;
-    padding: 18px clamp(14px, 3vw, 36px) 112px;
+    overflow: hidden;
+    padding: 18px clamp(14px, 3vw, 36px) 104px;
 }
 
 .geo-header {
@@ -147,15 +150,24 @@ body {
 .geo-workspace {
     display: grid;
     width: min(1440px, 100%);
-    min-height: min(72vh, 820px);
-    flex: 1 0 480px;
-    grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+    min-height: 0;
+    flex: 1 1 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow: hidden;
-    margin: 0 auto 16px;
+    margin: 0 auto;
     background: #ffffff;
     border: 1px solid rgba(208, 247, 241, 0.55);
     border-radius: 18px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
+}
+
+.geo-map-column {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 0.78fr) minmax(0, 1fr);
+    overflow: hidden;
+    border-right: 1px solid var(--geo-border);
 }
 
 .geo-panel {
@@ -164,7 +176,7 @@ body {
     min-width: 0;
     flex-direction: column;
     background: #ffffff;
-    border-right: 1px solid var(--geo-border);
+    border-top: 1px solid var(--geo-border);
 }
 
 .geo-panel-content {
@@ -174,8 +186,21 @@ body {
     flex-direction: column;
     gap: 10px;
     padding: 10px;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #9abbb4 transparent;
+}
+
+.geo-panel-heading {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 12px;
+    color: #ffffff;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    background: linear-gradient(135deg, rgba(18, 95, 95, 0.98), rgba(13, 79, 85, 0.94));
 }
 
 .geo-accordion {
@@ -233,7 +258,6 @@ body {
     content: "−";
 }
 
-.geo-download-trigger,
 .geo-download-button {
     display: inline-flex;
     min-height: 42px;
@@ -253,23 +277,14 @@ body {
     cursor: pointer;
 }
 
-.geo-download-trigger:hover,
 .geo-download-button:hover {
     background: linear-gradient(135deg, rgba(18, 95, 95, 1), rgba(13, 79, 85, 1));
 }
 
-.geo-download-trigger:focus-visible,
 .geo-download-button:focus-visible,
-.geo-download-close:focus-visible,
 .geo-download-format input:focus-visible {
     outline: 3px solid var(--geo-green);
     outline-offset: 3px;
-}
-
-.geo-download-trigger {
-    width: 100%;
-    flex: 0 0 auto;
-    margin-top: auto;
 }
 
 .geo-download-button:disabled {
@@ -282,26 +297,20 @@ body {
     cursor: not-allowed;
 }
 
-.geo-download-dialog {
-    width: min(640px, calc(100vw - 32px));
-    max-width: calc(100vw - 32px);
-    max-height: min(82vh, 720px);
-    padding: 0;
+.geo-download-panel {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
     overflow: hidden;
     color: var(--geo-ink);
     background: #ffffff;
-    border: 1px solid var(--geo-border);
-    border-radius: 16px;
-    box-shadow: 0 18px 55px rgba(0, 0, 0, 0.35);
-}
-
-.geo-download-dialog::backdrop {
-    background: rgba(7, 35, 39, 0.62);
-    backdrop-filter: blur(2px);
+    border-left: 1px solid var(--geo-border);
 }
 
 .geo-download-header {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -314,27 +323,34 @@ body {
     margin: 0;
     font-size: 1rem;
     text-transform: uppercase;
-}
-
-.geo-download-close {
-    display: inline-grid;
-    width: 34px;
-    height: 34px;
-    flex: 0 0 auto;
-    place-items: center;
-    color: #ffffff;
-    font: inherit;
-    background: rgba(8, 49, 59, 0.35);
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 8px;
-    cursor: pointer;
+    overflow-wrap: anywhere;
 }
 
 .geo-download-content {
-    max-height: calc(min(82vh, 720px) - 62px);
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.geo-download-scroll {
+    min-height: 0;
+    flex: 1 1 auto;
     padding: 14px;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #9abbb4 transparent;
+}
+
+.geo-download-footer {
+    flex: 0 0 auto;
+    padding: 10px 14px 14px;
+    background: #ffffff;
+    border-top: 1px solid var(--geo-border);
 }
 
 .geo-download-catalog-status[hidden],
@@ -406,6 +422,7 @@ body {
     color: var(--geo-green-dark);
     font-size: 0.97rem;
     font-weight: 700;
+    overflow-wrap: anywhere;
     cursor: pointer;
     list-style: none;
 }
@@ -448,6 +465,7 @@ body {
     margin: 0;
     color: var(--geo-green-dark);
     font-size: 0.95rem;
+    overflow-wrap: anywhere;
 }
 
 .geo-download-formats {
@@ -470,7 +488,7 @@ body {
 .geo-download-format {
     display: grid;
     min-width: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     align-items: center;
     gap: 7px;
 }
@@ -482,19 +500,13 @@ body {
     gap: 6px;
     color: var(--geo-ink);
     font-size: 0.78rem;
+    overflow-wrap: anywhere;
 }
 
 .geo-download-format input {
     flex: 0 0 auto;
     margin: 0;
     accent-color: var(--geo-green);
-}
-
-.geo-download-button {
-    min-width: 92px;
-    min-height: 38px;
-    padding: 7px 12px;
-    text-decoration: none;
 }
 
 .geo-download-button:disabled {
@@ -504,7 +516,7 @@ body {
 
 .geo-download-selected {
     width: 100%;
-    margin-top: 12px;
+    margin-top: 0;
 }
 
 .geo-download-status {
@@ -677,6 +689,7 @@ body {
     background: #f6faf9;
     border: 1px solid #e6efed;
     border-radius: 9px;
+    overflow-wrap: anywhere;
 }
 
 .geo-layer-color {
@@ -712,6 +725,7 @@ body {
 
 .geo-layer-label {
     display: block;
+    min-width: 0;
     color: var(--geo-ink);
     font-size: 0.87rem;
     font-weight: 700;
@@ -816,14 +830,14 @@ body {
 .geo-map-wrap {
     position: relative;
     min-width: 0;
-    min-height: 400px;
+    min-height: 0;
     background: #e8efed;
 }
 
 #geo-map {
     width: 100%;
     height: 100%;
-    min-height: 400px;
+    min-height: 0;
 }
 
 .geo-map-credit {
@@ -994,43 +1008,39 @@ body {
         font-size: 0.82rem;
     }
 
-    .geo-download-dialog {
-        width: calc(100vw - 20px);
-        max-width: calc(100vw - 20px);
-        max-height: 86vh;
-        border-radius: 13px;
-    }
-
-    .geo-download-content {
-        max-height: calc(86vh - 60px);
-        padding: 10px;
-    }
-
     .geo-download-button {
         width: 100%;
     }
 
     .geo-workspace {
-        min-height: auto;
-        flex: 1 0 auto;
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(58vh, 560px);
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
         border-radius: 13px;
     }
 
-    .geo-panel {
-        min-height: 0;
+    .geo-map-column {
+        grid-template-rows: minmax(0, 0.78fr) minmax(0, 1fr);
         border-right: 0;
         border-bottom: 1px solid var(--geo-border);
     }
 
+    .geo-panel {
+        min-height: 0;
+        border-top: 1px solid var(--geo-border);
+    }
+
+    .geo-download-panel {
+        border-top: 1px solid var(--geo-border);
+        border-left: 0;
+    }
+
     .geo-panel:has(.geo-accordion[open]) {
-        height: min(42vh, 360px);
+        height: auto;
     }
 
     .geo-panel-content {
         gap: 8px;
-        max-height: min(42vh, 360px);
+        max-height: none;
         padding: 8px;
     }
 
@@ -1040,7 +1050,7 @@ body {
     }
 
     .geo-accordion-content {
-        max-height: min(34vh, 280px);
+        max-height: none;
         padding: 10px;
     }
 
@@ -1051,7 +1061,7 @@ body {
 
     .geo-layer-list,
     .geo-legend-list {
-        max-height: min(24vh, 200px);
+        max-height: 24vh;
     }
 
     .geo-layer-label {
@@ -1060,7 +1070,7 @@ body {
 
     .geo-map-wrap,
     #geo-map {
-        min-height: 58vh;
+        min-height: 0;
     }
 }
 
