@@ -1,5 +1,15 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-08T20:31:42+00:00",
-  "repositories": {}
+  "updated_at": "2026-12-09T23:36:56+00:00",
+  "repositories": {
+    "865335fb02738b2e358a": {
+      "repository_name": "Repositório Institucional da UFSC",
+      "repository_url": "https://repositorio.ufsc.br/oai/request",
+      "metadata_prefix": "oai_dc",
+      "from_date": "2026-11-09",
+      "resumption_token": "oai_dc/2026-11-09T00:00:00Z///1500",
+      "expiration_date": null,
+      "updated_at": "2026-12-09T23:36:25+00:00"
+    }
+  }
 }
