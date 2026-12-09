@@ -13,6 +13,8 @@
     var baseLayer;
     var toastTimer;
     var boundaryState;
+    var availableDefinitions = [];
+    var pendingLayerIds = new Set();
     var manualSequence = 0;
     var geometryType = 'Point';
     var previewGeometryLayer;
@@ -22,6 +24,8 @@
         layerList: document.getElementById('layer-list'),
         layerSearch: document.getElementById('layer-search'),
         clearLayerSearch: document.getElementById('clear-layer-search'),
+        layerSearchResults: document.getElementById('layer-search-results'),
+        layerSearchStatus: document.getElementById('layer-search-status'),
         catalogStatus: document.getElementById('catalog-status'),
         importStatus: document.getElementById('import-status'),
         fileImport: document.getElementById('file-import'),
@@ -287,7 +291,7 @@
     }
 
     function layerStrokeColor(state, color) {
-        return state.id === 'limite-apabf' ? color : (state.definition.stroke || color);
+        return state.id === 'limite-apabf-revisado' ? color : (state.definition.stroke || color);
     }
 
     function createLeafletLayer(state) {
@@ -339,57 +343,78 @@
         }
     }
 
-    function unloadedState(definition) {
-        return {
-            id: definition.id,
-            definition: definition,
-            data: { type: 'FeatureCollection', features: [] },
-            originalName: definition.name,
-            label: definition.name,
-            legendLabel: definition.name,
-            color: definition.color,
-            opacity: definition.opacity,
-            visible: false,
-            layer: null,
-            bounds: null,
-            error: '',
-            unloaded: true
-        };
-    }
-
-    function loadDeferredLayer(state, checkbox) {
-        var index = states.indexOf(state);
-        checkbox.disabled = true;
-        elements.mapStatus.textContent = 'Carregando ' + state.originalName + ' do catálogo R2…';
-        loadDefinition(state.definition).then(function (loadedState) {
-            loadedState.visible = true;
-            loadedState.color = state.color;
-            loadedState.opacity = state.opacity;
-            loadedState.legendLabel = state.legendLabel;
-            addStateToMap(loadedState);
-            addLayerControls(loadedState);
-            states[index] = loadedState;
-            state.item.replaceWith(loadedState.item);
-            updateLayerOrderControls();
-            updateCatalogFailureStatus();
-            updateMapComposition();
-        }).catch(function (error) {
-            state.visible = false;
-            state.error = error.message;
-            var oldItem = state.item;
-            addLayerControls(state);
-            oldItem.replaceWith(state.item);
-            updateCatalogFailureStatus();
-        });
-    }
-
     function updateLayerSearch() {
-        if (!elements.layerSearch) {
+        if (!elements.layerSearch || !elements.layerSearchResults) {
             return;
         }
         var query = elements.layerSearch.value.trim().toLocaleLowerCase();
-        Array.prototype.forEach.call(elements.layerList.children, function (item) {
-            item.hidden = query && item.dataset.searchText.indexOf(query) === -1;
+        elements.layerSearchResults.replaceChildren();
+        if (!query) {
+            elements.layerSearchStatus.textContent = 'Digite para localizar camadas disponíveis.';
+            return;
+        }
+        var matches = availableDefinitions.filter(function (definition) {
+            return definition.name.toLocaleLowerCase('pt-BR').indexOf(query) !== -1;
+        });
+        if (!matches.length) {
+            elements.layerSearchStatus.textContent = 'Nenhuma camada encontrada para “' + elements.layerSearch.value.trim() + '”.';
+            return;
+        }
+        elements.layerSearchStatus.textContent = matches.length + ' camada(s) encontrada(s).';
+        matches.forEach(function (definition) {
+            var result = document.createElement('div');
+            var name = document.createElement('span');
+            var add = document.createElement('button');
+            var isAdded = states.some(function (state) { return state.id === definition.id; });
+            var isPending = pendingLayerIds.has(definition.id);
+            result.className = 'layer-search-result';
+            name.textContent = definition.name;
+            add.type = 'button';
+            add.className = 'layer-search-add';
+            add.textContent = isAdded ? 'Adicionada' : (isPending ? 'Carregando…' : 'Adicionar');
+            add.disabled = isAdded || isPending;
+            add.setAttribute('aria-label', (isAdded ? 'Camada já adicionada: ' : 'Adicionar camada ') + definition.name);
+            add.addEventListener('click', function () {
+                addCatalogLayer(definition);
+            });
+            result.append(name, add);
+            elements.layerSearchResults.appendChild(result);
+        });
+    }
+
+    function addCatalogLayer(definition) {
+        if (states.some(function (state) { return state.id === definition.id; }) ||
+            pendingLayerIds.has(definition.id)) {
+            return;
+        }
+        pendingLayerIds.add(definition.id);
+        elements.mapStatus.textContent = 'Carregando ' + definition.name + ' do catálogo R2…';
+        updateLayerSearch();
+        var loadedState;
+        loadDefinition(definition).then(function (state) {
+            loadedState = state;
+            loadedState.visible = true;
+            addStateToMap(loadedState);
+            states.push(loadedState);
+            addLayerControls(loadedState);
+            updateLayerOrderControls();
+            updateMapComposition();
+            elements.mapStatus.textContent = definition.name + ' adicionada ao mapa.';
+        }).catch(function (error) {
+            if (loadedState && loadedState.layer && map.hasLayer(loadedState.layer)) {
+                map.removeLayer(loadedState.layer);
+            }
+            if (loadedState && loadedState.item) {
+                loadedState.item.remove();
+            }
+            states = states.filter(function (state) { return state.id !== definition.id; });
+            updateLayerOrderControls();
+            updateMapComposition();
+            elements.mapStatus.textContent = 'Falha ao adicionar ' + definition.name + '.';
+            showToast('Não foi possível adicionar a camada: ' + error.message, true);
+        }).finally(function () {
+            pendingLayerIds.delete(definition.id);
+            updateLayerSearch();
         });
     }
 
@@ -444,9 +469,9 @@
     function addLayerControls(state) {
         var item = document.createElement('div');
         var header = document.createElement('div');
-        var visibilityLabel = document.createElement('label');
+        var visibilityLabel = document.createElement(state.zoneStyles ? 'div' : 'label');
         var checkbox = document.createElement('input');
-        var title = document.createElement('span');
+        var title = document.createElement(state.zoneStyles ? 'button' : 'span');
         var actions = document.createElement('span');
         var up = document.createElement('button');
         var down = document.createElement('button');
@@ -461,10 +486,6 @@
         checkbox.addEventListener('change', function () {
             state.visible = checkbox.checked;
             if (state.visible) {
-                if (state.unloaded) {
-                    loadDeferredLayer(state, checkbox);
-                    return;
-                }
                 state.layer.addTo(map);
             } else {
                 map.removeLayer(state.layer);
@@ -473,6 +494,15 @@
         });
         title.textContent = state.originalName;
         title.title = 'Nome original: ' + state.originalName;
+        if (state.zoneStyles) {
+            title.type = 'button';
+            title.className = 'layer-title-toggle';
+            title.setAttribute('aria-expanded', 'false');
+            var disclosure = document.createElement('i');
+            disclosure.className = 'fas fa-chevron-down';
+            disclosure.setAttribute('aria-hidden', 'true');
+            title.appendChild(disclosure);
+        }
         state.originalTitle = title;
         visibilityLabel.append(checkbox, title);
 
@@ -496,21 +526,22 @@
             edit.setAttribute('aria-label', 'Editar ' + state.label);
             edit.addEventListener('click', function () { openGeometryDialog(state.definition.geometry, state); });
             actions.appendChild(edit);
-            var remove = document.createElement('button');
-            remove.type = 'button';
-            remove.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
-            remove.setAttribute('aria-label', 'Excluir ' + state.label);
-            remove.addEventListener('click', function () {
-                if (state.layer) {
-                    map.removeLayer(state.layer);
-                }
-                states = states.filter(function (candidate) { return candidate !== state; });
-                item.remove();
-                updateLayerOrderControls();
-                updateMapComposition();
-            });
-            actions.appendChild(remove);
         }
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
+        remove.setAttribute('aria-label', 'Remover ' + state.label + ' do mapa');
+        remove.addEventListener('click', function () {
+            if (state.layer && map.hasLayer(state.layer)) {
+                map.removeLayer(state.layer);
+            }
+            states = states.filter(function (candidate) { return candidate !== state; });
+            item.remove();
+            updateLayerOrderControls();
+            updateMapComposition();
+            updateLayerSearch();
+        });
+        actions.appendChild(remove);
 
         header.append(visibilityLabel, actions);
         item.appendChild(header);
@@ -612,8 +643,23 @@
     }
 
     function addZoneControls(state, layerItem) {
+        var zoneMenu = document.createElement('div');
         var zoneList = document.createElement('div');
+        zoneMenu.className = 'zone-menu';
+        zoneList.id = 'zone-categories-' + state.id;
         zoneList.className = 'zone-controls';
+        state.originalTitle.setAttribute('aria-controls', zoneList.id);
+        state.originalTitle.addEventListener('click', function () {
+            var expanded = state.originalTitle.getAttribute('aria-expanded') !== 'true';
+            state.zoneExpanded = expanded;
+            state.originalTitle.setAttribute('aria-expanded', String(expanded));
+            zoneList.hidden = !expanded;
+            state.originalTitle.querySelector('i').className = 'fas fa-chevron-' + (expanded ? 'up' : 'down');
+        });
+        state.zoneExpanded = Boolean(state.zoneExpanded);
+        state.originalTitle.setAttribute('aria-expanded', String(state.zoneExpanded));
+        state.originalTitle.querySelector('i').className = 'fas fa-chevron-' + (state.zoneExpanded ? 'up' : 'down');
+        zoneList.hidden = !state.zoneExpanded;
         state.zoneStyles.forEach(function (zone) {
             var zoneItem = document.createElement('div');
             var zoneHeader = document.createElement('div');
@@ -682,7 +728,8 @@
             zoneItem.append(zoneHeader, zoneNameInput, opacityRow);
             zoneList.appendChild(zoneItem);
         });
-        layerItem.appendChild(zoneList);
+        zoneMenu.appendChild(zoneList);
+        layerItem.appendChild(zoneMenu);
     }
 
     function refreshLayer(state) {
@@ -708,7 +755,7 @@
             try {
                 addStateToMap(state);
                 addLayerControls(state);
-                if (state.id === 'limite-apabf') {
+                if (state.id === 'limite-apabf-revisado') {
                     addBoundaryToOverview(state);
                 }
             } catch (error) {
@@ -739,7 +786,7 @@
         var failures = states.filter(function (state) { return Boolean(state.error); }).length;
         elements.catalogStatus.textContent = failures
             ? 'Camadas carregadas com ' + failures + ' indisponível(is). Consulte as mensagens e tente novamente.'
-            : 'Camadas oficiais disponíveis carregadas.';
+            : 'Catálogo R2 disponível para pesquisa.';
         elements.catalogStatus.classList.toggle('is-error', failures > 0);
     }
 
@@ -1006,7 +1053,7 @@
     }
 
     function layerDisplayRank(state) {
-        if (state.id === 'limite-apabf') {
+        if (state.id === 'limite-apabf-revisado') {
             return 1;
         }
         return state.id.indexOf('importado-') === 0 ? 2 : 0;
@@ -1038,7 +1085,7 @@
         var credits = basemapCredit();
         elements.previewSources.textContent = 'Fontes: ' + (elements.sources.value.trim() || 'não informadas') + (credits ? ' · ' + credits : '');
         document.getElementById('preview-imagery-credit').textContent =
-            'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS';
+            imageryCredit();
         elements.previewAuthor.textContent = elements.author.value.trim() ? 'Responsável: ' + elements.author.value.trim() : '';
         elements.previewDate.textContent = elements.date.value ? 'Data: ' + formatDate(elements.date.value) : '';
         updateScaleAndCoordinates();
@@ -1049,10 +1096,27 @@
         if (elements.basemap.value === 'streets') {
             return 'Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, © OpenStreetMap contributors e comunidade GIS';
         }
-        if (elements.basemap.value === 'satellite') {
-            return '';
-        }
         return '';
+    }
+
+    function imageryCredit() {
+        if (elements.basemap.value === 'satellite') {
+            return 'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS';
+        }
+        if (elements.basemap.value === 'google-satellite') {
+            return 'Imagem de satélite: Google Satellite © Google';
+        }
+        return 'Sem imagem de satélite.';
+    }
+
+    function maximumTileZoom(source) {
+        if (source === 'google-satellite') {
+            return 22;
+        }
+        if (source === 'streets') {
+            return 19;
+        }
+        return 23;
     }
 
     function manualCrsCredit() {
@@ -1074,15 +1138,24 @@
         }
         if (value === 'streets') {
             baseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-                maxZoom: 19,
+                maxNativeZoom: 19,
+                maxZoom: 22,
                 crossOrigin: true,
                 attribution: 'Sources: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; OpenStreetMap contributors, and the GIS User Community'
             });
         } else if (value === 'satellite') {
             baseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-                maxZoom: 19,
+                maxNativeZoom: 23,
+                maxZoom: 22,
                 crossOrigin: true,
                 attribution: 'Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community'
+            });
+        } else if (value === 'google-satellite') {
+            baseLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+                maxNativeZoom: 22,
+                maxZoom: 22,
+                crossOrigin: true,
+                attribution: 'Map data &copy; Google'
             });
         }
         if (baseLayer) {
@@ -1097,7 +1170,7 @@
         map = L.map('main-map', {
             zoomControl: true,
             minZoom: 3,
-            maxZoom: 19,
+            maxZoom: 22,
             attributionControl: true
         }).setView([-28.2, -48.8], 9);
         overviewMap = L.map('overview-map', {
@@ -1110,6 +1183,12 @@
             keyboard: false,
             touchZoom: false
         }).setView([-28.2, -48.8], 7);
+        overviewBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxNativeZoom: 19,
+            maxZoom: 19,
+            crossOrigin: true,
+            attribution: 'Imagery &copy; Esri, Vantor, Earthstar Geographics, and the GIS User Community'
+        }).addTo(overviewMap);
         overviewMap.on('resize zoomend moveend', updateOverviewScale);
         map.on('moveend zoomend', updateMapComposition);
         window.addEventListener('resize', function () {
@@ -1124,11 +1203,6 @@
     function addBoundaryToOverview(state) {
         boundaryState = state;
         overviewBounds = getOverviewBounds(state.bounds);
-        overviewBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 19,
-            crossOrigin: true,
-            attribution: 'Imagery &copy; Esri, Vantor, Earthstar Geographics, and the GIS User Community'
-        }).addTo(overviewMap);
         overviewBoundaryCasing = L.geoJSON(state.data, {
             style: { color: '#fff', weight: 2.2, opacity: 0.9, fillOpacity: 0 }
         }).addTo(overviewMap);
@@ -1160,6 +1234,11 @@
 
         publishedLayers.forEach(function (layer) {
             var table = layer.tabela;
+            var normalizedTable = table.toLocaleLowerCase('pt-BR');
+            if (normalizedTable.indexOf('limites_apabf_') === 0 &&
+                normalizedTable !== 'limites_apabf_linha_revisado') {
+                return;
+            }
             if (knownTables.has(table.toLocaleLowerCase('pt-BR'))) {
                 return;
             }
@@ -1186,81 +1265,33 @@
     }
 
     function loadOfficialLayers() {
-        var failures = [];
         return window.APABFR2.listLayers().then(function (publishedLayers) {
-            var definitions = extendGeneratorCatalog(publishedLayers);
-            return window.GeradorGeometrias.loadLayersIndependently(definitions, function (definition) {
-                return definition.visible
-                    ? loadDefinition(definition)
-                    : Promise.resolve(unloadedState(definition));
+            availableDefinitions = extendGeneratorCatalog(publishedLayers);
+            updateLayerSearch();
+            var boundaryDefinition = availableDefinitions.find(function (definition) {
+                return definition.id === 'limite-apabf-revisado';
             });
-        }).then(function (results) {
-            var loadedStates = results.map(function (result) {
-                if (!result.error) {
-                    return result.state;
-                }
-                failures.push(result.error.message);
-                return {
-                    id: result.definition.id,
-                    definition: result.definition,
-                    data: { type: 'FeatureCollection', features: [] },
-                    originalName: result.definition.name,
-                    label: result.definition.name,
-                    legendLabel: result.definition.name,
-                    color: result.definition.color,
-                    opacity: result.definition.opacity,
-                    visible: false,
-                    layer: null,
-                    error: result.error.message
-                };
-            });
-            states = window.GeradorGeometrias.mergeLayerStates(loadedStates, states);
-            loadedStates.forEach(function (state) {
-                try {
-                    if (!state.error && !state.unloaded) {
-                        addStateToMap(state);
-                        if (state.id === 'limite-apabf') {
-                            addBoundaryToOverview(state);
-                        }
-                    }
-                    addLayerControls(state);
-                } catch (error) {
-                    if (state.layer && map.hasLayer(state.layer)) {
-                        map.removeLayer(state.layer);
-                    }
-                    state.layer = null;
-                    state.visible = false;
-                    state.error = state.originalName + ' (' + state.definition.source + '; ' +
-                        definitionReference(state.definition) +
-                        ') — etapa: inclusão no mapa ou painel — ' + error.message;
-                    failures.push(state.error);
-                    if (state.item) {
-                        state.item.remove();
-                    }
-                    addLayerControls(state);
-                }
-            });
-            states.forEach(function (state) {
-                if (state.item) {
-                    elements.layerList.appendChild(state.item);
-                }
-            });
-            updateLayerOrderControls();
-            if (boundaryState && boundaryState.layer && boundaryState.layer.getBounds().isValid()) {
-                if (boundaryState.visible) {
-                    boundaryState.layer.bringToFront();
-                }
-                map.invalidateSize({ pan: false });
-                map.fitBounds(boundaryState.layer.getBounds(), { padding: [22, 22] });
+            if (!boundaryDefinition) {
+                throw new Error('A camada “Limites da APABF revisado” não consta no catálogo R2.');
             }
-            elements.catalogStatus.textContent = failures.length
-                ? 'Camadas carregadas com ' + failures.length + ' indisponível(is). Consulte as mensagens abaixo.'
-                : 'Catálogo carregado; dados das camadas R2 serão baixados ao ativá-las.';
-            elements.catalogStatus.classList.toggle('is-error', failures.length > 0);
-            elements.mapStatus.textContent = boundaryState
-                ? 'Limite local da APABF em destaque; demais camadas R2 carregam sob demanda.'
-                : 'O limite local da APABF não está disponível; mapa de localização sem limite.';
+            return loadDefinition(boundaryDefinition);
+        }).then(function (state) {
+            state.visible = true;
+            addStateToMap(state);
+            addBoundaryToOverview(state);
+            states.push(state);
+            addLayerControls(state);
+            updateLayerOrderControls();
+            map.invalidateSize({ pan: false });
+            map.fitBounds(state.layer.getBounds(), { padding: [22, 22] });
+            elements.catalogStatus.textContent = 'Catálogo R2 carregado; pesquise e adicione as camadas desejadas.';
+            elements.catalogStatus.classList.remove('is-error');
+            elements.mapStatus.textContent = 'Limites revisados carregados do R2; pesquise para adicionar outras camadas.';
+            updateLayerSearch();
             updateMapComposition();
+        }).catch(function (error) {
+            elements.mapStatus.textContent = 'O limite revisado não pôde ser carregado do R2.';
+            throw error;
         });
     }
 
@@ -1478,6 +1509,9 @@
     }
 
     function tileUrl(source, z, x, y) {
+        if (source === 'google-satellite') {
+            return 'https://mt1.google.com/vt/lyrs=s&x=' + x + '&y=' + y + '&z=' + z;
+        }
         if (source === 'satellite') {
             return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + z + '/' + y + '/' + x;
         }
@@ -1692,36 +1726,37 @@
     function drawNorthArrow(context, x, y, size) {
         context.save();
         context.translate(x, y);
+        context.scale(size, size);
         context.fillStyle = '#111';
         context.strokeStyle = '#111';
-        context.lineWidth = Math.max(2, size * 0.05);
+        context.lineWidth = Math.max(2 / size, 0.05);
         context.beginPath();
-        context.moveTo(0, -size);
-        context.lineTo(size * 0.24, size * 0.25);
-        context.lineTo(0, size * 0.08);
-        context.lineTo(-size * 0.24, size * 0.25);
+        context.moveTo(0, -1);
+        context.lineTo(0.24, 0.25);
+        context.lineTo(0, 0.08);
+        context.lineTo(-0.24, 0.25);
         context.closePath();
         context.strokeStyle = '#fff';
-        context.lineWidth = Math.max(2, size * 0.13);
+        context.lineWidth = Math.max(2 / size, 0.13);
         context.stroke();
         context.strokeStyle = '#111';
-        context.lineWidth = Math.max(2, size * 0.05);
+        context.lineWidth = Math.max(2 / size, 0.05);
         context.fill();
         context.fillStyle = '#fff';
         context.beginPath();
-        context.moveTo(0, -size * 0.65);
-        context.lineTo(0, size * 0.05);
-        context.lineTo(-size * 0.11, size * 0.13);
+        context.moveTo(0, -0.65);
+        context.lineTo(0, 0.05);
+        context.lineTo(-0.11, 0.13);
         context.closePath();
         context.fill();
-        context.font = 'bold ' + (size * 0.42) + 'px Arial';
+        context.font = 'bold 0.42px Arial';
         context.textAlign = 'center';
         context.fillStyle = '#111';
         context.lineJoin = 'round';
-        context.lineWidth = Math.max(1.5, size * 0.07);
+        context.lineWidth = Math.max(1.5 / size, 0.07);
         context.strokeStyle = '#fff';
-        context.strokeText('N', 0, size * 0.72);
-        context.fillText('N', 0, size * 0.72);
+        context.strokeText('N', 0, 0.72);
+        context.fillText('N', 0, 0.72);
         context.restore();
     }
 
@@ -2101,7 +2136,7 @@
         var metadata = [
             'Coordenadas geográficas · SIRGAS 2000 / EPSG:4674',
             'Dados: ' + (elements.sources.value.trim() || 'não informadas'),
-            'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS',
+            imageryCredit(),
             basemapCredit() ? 'Mapa-base: ' + basemapCredit() : '',
             manualCrsCredit(),
             elements.author.value.trim() ? 'Responsável: ' + elements.author.value.trim() : '',
@@ -2205,7 +2240,11 @@
             height: portrait ? 150 * scaleFactor : height - frameY - 14 * scaleFactor
         };
         var outputRatio = frame.width / Math.max(1, map.getSize().x);
-        var zoom = window.GeradorGeometrias.exportTileZoom(map.getZoom(), outputRatio, 23);
+        var zoom = window.GeradorGeometrias.exportTileZoom(
+            map.getZoom(),
+            outputRatio,
+            maximumTileZoom(elements.basemap.value)
+        );
         var projectedBounds = projectBounds(mapBounds, zoom);
         var fit = Math.min(frame.width / (projectedBounds.maxX - projectedBounds.minX), frame.height / (projectedBounds.maxY - projectedBounds.minY));
         var usedWidth = (projectedBounds.maxX - projectedBounds.minX) * fit;
@@ -2296,7 +2335,7 @@
                 var metadata = [
                     'Coordenadas geográficas · SIRGAS 2000 / EPSG:4674',
                     'Dados: ' + (elements.sources.value.trim() || 'não informadas'),
-                    'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS',
+                    imageryCredit(),
                     basemapCredit() ? 'Mapa-base: ' + basemapCredit() : '',
                     manualCrsCredit(),
                     elements.author.value.trim() ? 'Responsável: ' + elements.author.value.trim() : '',
@@ -2452,7 +2491,19 @@
         });
         var pageWidth = orientation === 'portrait' ? 210 : 297;
         var pageHeight = orientation === 'portrait' ? 297 : 210;
-        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, pageWidth, pageHeight, undefined, 'FAST');
+        var imageScale = Math.min(pageWidth / canvas.width, pageHeight / canvas.height);
+        var imageWidth = canvas.width * imageScale;
+        var imageHeight = canvas.height * imageScale;
+        pdf.addImage(
+            canvas.toDataURL('image/png'),
+            'PNG',
+            (pageWidth - imageWidth) / 2,
+            (pageHeight - imageHeight) / 2,
+            imageWidth,
+            imageHeight,
+            undefined,
+            'FAST'
+        );
         pdf.save(fileBaseName() + '-A4.pdf');
         return Promise.resolve();
     }

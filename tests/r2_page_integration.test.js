@@ -23,14 +23,15 @@ test('geographic data page lists catalog layers and loads them by identifier on 
     assert.doesNotMatch(definitions, /07_licenciamento/);
 });
 
-test('map generator exposes the R2 catalog and fetches hidden layers only when activated', function () {
+test('map generator exposes the R2 catalog and fetches searched layers when added', function () {
     const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
     const page = fs.readFileSync(path.join(ROOT, 'gerador-mapas.html'), 'utf8');
 
     assert.match(page, /src="apabf-r2-geodata\.js"/);
     assert.match(implementation, /APABFR2\.listLayers\(\)/);
-    assert.match(implementation, /state\.unloaded/);
-    assert.match(implementation, /loadDeferredLayer\(state, checkbox\)/);
+    assert.match(page, /id="layer-search-results"/);
+    assert.match(implementation, /function addCatalogLayer\(definition\)/);
+    assert.match(implementation, /loadDefinition\(definition\)\.then/);
     assert.match(implementation, /APABFR2\.loadLayer\(definition\.table \|\| definition\.id\)/);
 });
 

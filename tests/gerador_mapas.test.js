@@ -12,17 +12,7 @@ function loadCatalog() {
     const context = { window: {} };
     const catalogSource = fs.readFileSync(path.join(ROOT, 'catalogo-gerador-mapas.js'), 'utf8');
     vm.runInNewContext(catalogSource, context);
-    return { context, definitions: context.window.CATALOGO_GERADOR_MAPAS };
-}
-
-function loadLayerData(context, definition) {
-    const sourcePath = path.join(ROOT, ...definition.url.split('/'));
-    assert.ok(fs.existsSync(sourcePath), 'camada ausente: ' + definition.url);
-    if (definition.format === 'geojson') {
-        return JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
-    }
-    vm.runInNewContext(fs.readFileSync(sourcePath, 'utf8'), context);
-    return context[definition.globalName];
+    return { definitions: context.window.CATALOGO_GERADOR_MAPAS };
 }
 
 test('services opens the map generator without a homepage or quick-nav shortcut', function () {
@@ -43,12 +33,19 @@ test('fixed quick navigation reserves safe bottom space on scrollable pages', fu
     assert.match(styles, /\.nav-bar\s*\{[^}]*position:\s*fixed/s);
 });
 
-test('generator catalog uses R2 for confirmed layers and retains the unmatched local boundary', function () {
+test('generator catalog uses the revised APABF boundary from R2', function () {
     const loaded = loadCatalog();
     assert.ok(Array.isArray(loaded.definitions));
-    const boundary = loaded.definitions.find(function (item) { return item.id === 'limite-apabf'; });
-    assert.equal(boundary.url, 'dados/limites_apabf_linha.geojson');
-    assert.equal(loadLayerData(loaded.context, boundary).type, 'FeatureCollection');
+    const boundary = loaded.definitions.find(function (item) { return item.id === 'limite-apabf-revisado'; });
+    assert.equal(boundary.name, 'Limites da APABF revisado');
+    assert.equal(boundary.format, 'r2');
+    assert.equal(boundary.schema, '05_gestao');
+    assert.equal(boundary.table, 'limites_apabf_linha_revisado');
+    assert.equal(boundary.url, undefined);
+    assert.equal(loaded.definitions.some(function (item) { return item.id === 'limite-apabf'; }), false);
+    const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
+    assert.match(implementation, /normalizedTable\.indexOf\('limites_apabf_'\) === 0[\s\S]*?normalizedTable !== 'limites_apabf_linha_revisado'/);
+    assert.doesNotMatch(implementation, /dados\/limites_apabf_linha\.geojson/);
 
     [
         ['zoneamento', '05_gestao', 'zoneamento_apabf'],
@@ -157,11 +154,14 @@ test('print composition retains top/left coordinate labels and anchors map furni
     assert.match(implementation, /var northX = frame\.x \+ frame\.width \* 0\.96/);
     assert.match(implementation, /var northY = frame\.y \+ frame\.height \* 0\.075/);
     assert.match(implementation, /drawNorthArrow\(context, northX, northY, 5\.8 \* scaleFactor\)/);
+    assert.match(implementation, /context\.scale\(size, size\)/);
     assert.doesNotMatch(implementation, /fillRect\(northX - 5 \* scaleFactor|strokeRect\(northX - 5 \* scaleFactor/);
     assert.match(implementation, /context\.rotate\(-Math\.PI \/ 2\)/);
     assert.match(implementation, /renderLegendCanvas\(context,[\s\S]*?legendMaxHeight/);
     assert.match(implementation, /mercatorMetersPerPixel\([\s\S]*?renderScaleBar/);
-    assert.match(implementation, /exportTileZoom\(map\.getZoom\(\), outputRatio, 23\)/);
+    assert.match(implementation, /exportTileZoom\([\s\S]*?maximumTileZoom\(elements\.basemap\.value\)/);
+    assert.match(implementation, /Math\.min\(pageWidth \/ canvas\.width, pageHeight \/ canvas\.height\)/);
+    assert.match(implementation, /\(pageWidth - imageWidth\) \/ 2/);
     assert.match(styles, /\.map-latitudes span\s*\{[^}]*rotate\(-90deg\)/s);
 });
 
@@ -211,7 +211,8 @@ test('map preview restores frame-relative furniture and gives the inset its own 
     assert.match(implementation, /scaleDistance\(metersPerPixel \* mapWidth \* 0\.24\)/);
     assert.match(implementation, /strokeText\('0', x, y - 2 \* scaleFactor\)/);
     assert.match(implementation, /context\.translate\(x, y\)/);
-    assert.match(implementation, /context\.moveTo\(0, -size\)/);
+    assert.match(implementation, /context\.scale\(size, size\)/);
+    assert.match(implementation, /context\.moveTo\(0, -1\)/);
 });
 
 test('manual point label keeps its source name without the unwanted outline', function () {
@@ -365,7 +366,7 @@ test('the APABF boundary preview and export both use the selected layer color', 
     assert.match(featureStyles, /color:\s*layerStrokeColor\(state, color\)/);
     const helperSource = implementation.match(/function layerStrokeColor\(state, color\)\s*\{[^}]+\}/)[0];
     const layerStrokeColor = vm.runInNewContext('(' + helperSource + ')');
-    assert.equal(layerStrokeColor({ id: 'limite-apabf', definition: { stroke: '#fixed' } }, '#selected'), '#selected');
+    assert.equal(layerStrokeColor({ id: 'limite-apabf-revisado', definition: { stroke: '#fixed' } }, '#selected'), '#selected');
     assert.equal(layerStrokeColor({ id: 'other-layer', definition: { stroke: '#fixed' } }, '#selected'), '#fixed');
     assert.match(exportDrawing, /layerStrokeColor\(state, color\)/);
     assert.match(implementation, /function refreshLayer\(state\)[\s\S]*?state\.layer = createLeafletLayer\(state\)[\s\S]*?updateMapComposition\(\)/);
@@ -381,7 +382,7 @@ test('file import stays anchored to its visible control and preserves existing l
     assert.match(styles, /\.import-file-input\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0[^}]*opacity:\s*0/s);
     assert.doesNotMatch(page, /id="file-import"[^>]*(?:tabindex="-1"|aria-hidden="true"|visually-hidden)/);
     assert.doesNotMatch(implementation, /fileImport\.click\(\)|openImportPicker|restoreImportPanelScroll|fileImport\.addEventListener\('cancel'/);
-    assert.match(implementation, /mergeLayerStates\(loadedStates, states\)/);
+    assert.doesNotMatch(implementation, /states\s*=\s*loadedStates/);
     assert.match(geometry, /function mergeLayerStates\(loadedStates, existingStates\)/);
     assert.match(implementation, /function addLayerControls\(state\)[\s\S]*?elements\.layerList\.appendChild\(item\)/);
     assert.match(implementation, /function parseKml\(text, filename\)/);
@@ -410,7 +411,7 @@ test('the APABF boundary stays above official fills in preview and export', func
         implementation.indexOf('function renderScaleBar')
     );
 
-    assert.match(layerOrder, /state\.id === 'limite-apabf'\)\s*\{\s*return 1/);
+    assert.match(layerOrder, /state\.id === 'limite-apabf-revisado'\)\s*\{\s*return 1/);
     assert.match(layerOrder, /state\.id\.indexOf\('importado-'\) === 0 \? 2 : 0/);
     assert.match(layerOrder, /state\.layer\.bringToFront\(\)/);
     assert.match(drawing, /sortLayerStates\(states\.filter/);
@@ -456,7 +457,7 @@ test('layer loading isolates request failures and preserves independent state re
     assert.equal(available.visible, true);
 });
 
-test('undefined state regression is fixed at the geometry and layer-control scopes', function () {
+test('generator loads the boundary and discovers catalog layers for on-demand addition', function () {
     const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
     const bounds = implementation.slice(
         implementation.indexOf('function getGeometryBounds'),
@@ -471,12 +472,12 @@ test('undefined state regression is fixed at the geometry and layer-control scop
     assert.match(controls, /state\.legendInput = legendName/);
     assert.match(implementation, /stage = 'cálculo da extensão geográfica'/);
     assert.match(implementation, /etapa: '\s*\+\s*stage/);
-    assert.match(implementation, /Camadas carregadas com ' \+ failures\.length/);
-    assert.match(implementation, /Tentar novamente/);
     assert.match(implementation, /APABFR2\.listLayers\(\)/);
     assert.match(implementation, /extendGeneratorCatalog\(publishedLayers\)/);
-    assert.match(implementation, /loadLayersIndependently\(definitions,/);
-    assert.match(implementation, /definition\.visible\s*\?\s*loadDefinition\(definition\)/);
+    assert.match(implementation, /availableDefinitions = extendGeneratorCatalog\(publishedLayers\)/);
+    assert.match(implementation, /loadDefinition\(boundaryDefinition\)/);
+    assert.match(implementation, /function addCatalogLayer\(definition\)/);
+    assert.match(implementation, /pendingLayerIds\.has\(definition\.id\)/);
 });
 
 test('layer list keeps one original name and the editable legend name, without the redundant display field', function () {
@@ -498,16 +499,62 @@ test('layer panel separates original, display, and legend names and supports liv
     const page = fs.readFileSync(path.join(ROOT, 'gerador-mapas.html'), 'utf8');
     const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
     assert.match(page, /id="layer-search"/);
+    assert.match(page, /id="layer-search-results"/);
+    assert.match(page, /id="layer-search-status"/);
     assert.match(page, /id="clear-layer-search"/);
     assert.match(implementation, /originalName: definition\.name/);
     assert.match(implementation, /legendLabel: definition\.name/);
-    assert.match(implementation, /names = \[state\.originalName, state\.label, state\.legendLabel\]/);
+    assert.match(implementation, /definition\.name\.toLocaleLowerCase\('pt-BR'\)\.indexOf\(query\)/);
+    assert.match(implementation, /states\.some\(function \(state\) \{ return state\.id === definition\.id; \}\)/);
+    assert.match(implementation, /Nenhuma camada encontrada para/);
     assert.match(implementation, /state\.legendLabel = state\.originalName/);
     assert.match(implementation, /elements\.clearLayerSearch\.addEventListener\('click'/);
-    assert.match(implementation, /item\.hidden = query && item\.dataset\.searchText\.indexOf\(query\) === -1/);
-    assert.match(implementation, /names\.push\(zone\.name, zone\.displayLabel\)/);
-    assert.match(implementation, /state\.zoneStyles\.forEach/);
+    assert.match(implementation, /add\.disabled = isAdded \|\| isPending/);
+    assert.match(implementation, /Remover ' \+ state\.label \+ ' do mapa/);
     assert.match(implementation, /zone\.displayLabel = zoneNameInput\.value\.trim\(\) \|\| zone\.name/);
+});
+
+test('zone categories are independently visible inside a collapsible menu', function () {
+    const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
+    const styles = fs.readFileSync(path.join(ROOT, 'gerador-mapas.css'), 'utf8');
+    assert.match(implementation, /title\.className = 'layer-title-toggle'/);
+    assert.match(implementation, /state\.originalTitle\.addEventListener\('click'/);
+    assert.match(implementation, /state\.zoneExpanded = expanded/);
+    assert.match(implementation, /zoneList\.hidden = !expanded/);
+    assert.match(implementation, /zone\.visible = checkbox\.checked/);
+    assert.match(implementation, /zone\.color = color\.value/);
+    assert.match(implementation, /zone\.opacity = Number\(opacity\.value\) \/ 100/);
+    assert.match(styles, /\.zone-controls\[hidden\]\s*\{\s*display:\s*none !important/s);
+});
+
+test('Google Satellite uses CORS-enabled tiles in preview and export with its supported zoom cap', function () {
+    const page = fs.readFileSync(path.join(ROOT, 'gerador-mapas.html'), 'utf8');
+    const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
+    assert.match(page, /<option value="satellite">/);
+    assert.match(page, /<option value="google-satellite">Satélite — Google Satellite/);
+    assert.match(implementation, /https:\/\/mt1\.google\.com\/vt\/lyrs=s&x=\{x\}&y=\{y\}&z=\{z\}/);
+    assert.match(implementation, /source === 'google-satellite'[\s\S]*?return 22/);
+    assert.match(implementation, /crossOrigin: true,\s*attribution: 'Map data &copy; Google'/);
+    assert.match(implementation, /image\.crossOrigin = 'anonymous'/);
+    assert.match(implementation, /maximumTileZoom\(elements\.basemap\.value\)/);
+    assert.match(implementation, /Google Satellite © Google/);
+});
+
+test('the reference map initializes Esri imagery before loading the revised R2 boundary', function () {
+    const implementation = fs.readFileSync(path.join(ROOT, 'gerador-mapas.js'), 'utf8');
+    const initialization = implementation.slice(
+        implementation.indexOf('function initializeMaps'),
+        implementation.indexOf('function addBoundaryToOverview')
+    );
+    const boundaryLoader = implementation.slice(
+        implementation.indexOf('function loadOfficialLayers'),
+        implementation.indexOf('function localName')
+    );
+    assert.match(initialization, /overviewBaseLayer = L\.tileLayer\('https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery/);
+    assert.match(initialization, /\.addTo\(overviewMap\)/);
+    assert.match(boundaryLoader, /definition\.id === 'limite-apabf-revisado'/);
+    assert.match(boundaryLoader, /addBoundaryToOverview\(state\)/);
+    assert.doesNotMatch(boundaryLoader, /dados\/limites_apabf_linha\.geojson/);
 });
 
 test('zone main layer omits aggregate style controls while individual zone controls remain', function () {

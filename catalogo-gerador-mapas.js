@@ -3,11 +3,12 @@
 
     global.CATALOGO_GERADOR_MAPAS = [
         {
-            id: 'limite-apabf',
-            name: 'Limite da APABF',
+            id: 'limite-apabf-revisado',
+            name: 'Limites da APABF revisado',
             source: 'ICMBio — dados geográficos da APABF',
-            url: 'dados/limites_apabf_linha.geojson',
-            format: 'geojson',
+            schema: '05_gestao',
+            table: 'limites_apabf_linha_revisado',
+            format: 'r2',
             geometry: 'line',
             color: '#e1c900',
             stroke: '#4e4a16',
@@ -16,7 +17,7 @@
         },
         {
             id: 'zoneamento',
-            name: 'Zoneamento do Plano de Manejo',
+            name: 'Zoneamento',
             source: 'Neon/PostGIS — Plano de Manejo da APABF',
             schema: '05_gestao',
             table: 'zoneamento_apabf',

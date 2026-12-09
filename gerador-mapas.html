@@ -53,12 +53,15 @@
                     <h2><i class="fas fa-layer-group" aria-hidden="true"></i> Camadas</h2>
                     <p id="catalog-status" class="status-message" role="status" aria-live="polite">Carregando dados geográficos…</p>
                     <div class="layer-search">
-                        <label class="field-label" for="layer-search">Pesquisar camadas</label>
+                        <label class="field-label" for="layer-search">Pesquisar camadas do catálogo</label>
                         <div class="layer-search-control">
-                            <input id="layer-search" type="search" placeholder="Nome da camada ou feição" autocomplete="off">
+                            <input id="layer-search" type="search" placeholder="Digite o nome de uma camada" autocomplete="off">
                             <button id="clear-layer-search" type="button" aria-label="Limpar pesquisa de camadas" title="Limpar pesquisa"><i class="fas fa-times" aria-hidden="true"></i></button>
                         </div>
+                        <p id="layer-search-status" class="layer-search-status hint" role="status" aria-live="polite">Digite para localizar camadas disponíveis.</p>
+                        <div id="layer-search-results" class="layer-search-results"></div>
                     </div>
+                    <h3 class="active-layers-heading">Camadas no mapa</h3>
                     <div id="layer-list" class="layer-list"></div>
                     <div class="geometry-tools">
                         <button id="add-point" class="secondary-button" type="button"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> Adicionar ponto</button>
@@ -80,6 +83,7 @@
                         <option value="white">Fundo branco (sem mapa-base)</option>
                         <option value="streets">Ruas — Esri World Street Map</option>
                         <option value="satellite">Satélite — Esri World Imagery</option>
+                        <option value="google-satellite">Satélite — Google Satellite</option>
                     </select>
                     <p class="hint">Mapas-base externos exigem internet e podem não permitir inclusão na exportação.</p>
                     </section>
