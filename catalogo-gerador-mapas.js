@@ -3,11 +3,12 @@
 
     global.CATALOGO_GERADOR_MAPAS = [
         {
-            id: 'limite-apabf',
-            name: 'Limite da APABF',
-            source: 'ICMBio — dados geográficos da APABF',
-            url: 'dados/limites_apabf_linha.geojson',
-            format: 'geojson',
+            id: 'limite-apabf-revisado',
+            name: 'Limites da APABF revisado',
+            source: 'ICMBio — dados geográficos da APABF (Cloudflare R2)',
+            schema: '05_gestao',
+            table: 'limites_apabf_linha_revisado',
+            format: 'r2',
             geometry: 'line',
             color: '#e1c900',
             stroke: '#4e4a16',

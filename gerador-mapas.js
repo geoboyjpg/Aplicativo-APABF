@@ -3,6 +3,10 @@
 
     var catalog = window.CATALOGO_GERADOR_MAPAS || [];
     var states = [];
+    // Catálogo completo disponível para pesquisa (definições oficiais + R2).
+    // Camadas não ativas ficam aqui até serem adicionadas; só as ativas
+    // aparecem no painel de camadas.
+    var availableDefinitions = [];
     var map;
     var overviewMap;
     var overviewBoundary;
@@ -21,6 +25,7 @@
     var elements = {
         layerList: document.getElementById('layer-list'),
         layerSearch: document.getElementById('layer-search'),
+        layerSearchResults: document.getElementById('layer-search-results'),
         clearLayerSearch: document.getElementById('clear-layer-search'),
         catalogStatus: document.getElementById('catalog-status'),
         importStatus: document.getElementById('import-status'),
@@ -287,7 +292,7 @@
     }
 
     function layerStrokeColor(state, color) {
-        return state.id === 'limite-apabf' ? color : (state.definition.stroke || color);
+        return state.id === 'limite-apabf-revisado' ? color : (state.definition.stroke || color);
     }
 
     function createLeafletLayer(state) {
@@ -383,14 +388,124 @@
         });
     }
 
-    function updateLayerSearch() {
-        if (!elements.layerSearch) {
+    function definitionSearchText(definition) {
+        return [definition.name, definition.table, definition.source]
+            .filter(Boolean).join(' ').toLocaleLowerCase('pt-BR');
+    }
+
+    function isDefinitionActive(definition) {
+        // "Ativa" = tem item no painel de camadas. Os estados não carregados
+        // do catálogo inicial não têm item e não contam como ativos, senão
+        // nenhuma camada apareceria nos resultados da pesquisa.
+        return states.some(function (state) {
+            return state.item && (state.definition === definition
+                || state.id === definition.id
+                || (state.definition && state.definition.table
+                    && definition.table && state.definition.table === definition.table));
+        });
+    }
+
+    function clearLayerSearchResults() {
+        if (elements.layerSearchResults) {
+            elements.layerSearchResults.innerHTML = '';
+        }
+    }
+
+    // Pesquisa por nome no catálogo completo: mostra só camadas que ainda
+    // não estão ativas, cada uma com botão para adicionar. As ativas ficam
+    // apenas no painel de camadas, com os controles existentes.
+    function updateLayerSearchResults() {
+        if (!elements.layerSearch || !elements.layerSearchResults) {
             return;
         }
-        var query = elements.layerSearch.value.trim().toLocaleLowerCase();
-        Array.prototype.forEach.call(elements.layerList.children, function (item) {
-            item.hidden = query && item.dataset.searchText.indexOf(query) === -1;
+        var query = elements.layerSearch.value.trim().toLocaleLowerCase('pt-BR');
+        clearLayerSearchResults();
+        if (!query) {
+            return;
+        }
+        if (!availableDefinitions.length) {
+            var loading = document.createElement('div');
+            loading.className = 'layer-search-empty';
+            loading.textContent = 'Catálogo ainda carregando. Aguarde um instante e pesquise novamente.';
+            elements.layerSearchResults.appendChild(loading);
+            return;
+        }
+        var matches = availableDefinitions.filter(function (definition) {
+            return !isDefinitionActive(definition)
+                && definitionSearchText(definition).indexOf(query) !== -1;
         });
+        if (!matches.length) {
+            var empty = document.createElement('div');
+            empty.className = 'layer-search-empty';
+            empty.textContent = 'Nenhuma camada encontrada para “' + elements.layerSearch.value.trim()
+                + '”. Verifique o nome e tente novamente.';
+            elements.layerSearchResults.appendChild(empty);
+            return;
+        }
+        matches.forEach(function (definition) {
+            var result = document.createElement('div');
+            result.className = 'layer-search-result';
+            var name = document.createElement('span');
+            name.className = 'layer-search-result-name';
+            name.textContent = definition.name;
+            if (definition.source) {
+                var source = document.createElement('span');
+                source.className = 'layer-search-result-source';
+                source.textContent = definition.source;
+                name.appendChild(source);
+            }
+            var addButton = document.createElement('button');
+            addButton.type = 'button';
+            addButton.className = 'layer-search-add';
+            addButton.textContent = 'Adicionar';
+            addButton.setAttribute('aria-label', 'Adicionar camada ' + definition.name);
+            addButton.addEventListener('click', function () {
+                addButton.disabled = true;
+                addCatalogLayer(definition);
+            });
+            result.appendChild(name);
+            result.appendChild(addButton);
+            elements.layerSearchResults.appendChild(result);
+        });
+    }
+
+    function updateLayerSearch() {
+        updateLayerSearchResults();
+    }
+
+    function addCatalogLayer(definition) {
+        if (isDefinitionActive(definition)) {
+            updateLayerSearchResults();
+            return;
+        }
+        var placeholder = unloadedState(definition);
+        states.push(placeholder);
+        addLayerControls(placeholder);
+        updateActiveLayersEmptyState();
+        var checkbox = placeholder.item
+            ? placeholder.item.querySelector('input[type="checkbox"]')
+            : null;
+        updateLayerSearchResults();
+        if (checkbox) {
+            loadDeferredLayer(placeholder, checkbox);
+        }
+        updateLayerOrderControls();
+    }
+
+    function updateActiveLayersEmptyState() {
+        if (!elements.layerList) {
+            return;
+        }
+        var items = elements.layerList.querySelectorAll('.layer-item').length;
+        var empty = elements.layerList.querySelector('.layer-list-empty');
+        if (!items && !empty) {
+            empty = document.createElement('div');
+            empty.className = 'layer-list-empty';
+            empty.textContent = 'Nenhuma camada ativa. Pesquise acima para adicionar uma camada do catálogo.';
+            elements.layerList.appendChild(empty);
+        } else if (items && empty) {
+            empty.remove();
+        }
     }
 
     function updateLayerSearchText(state) {
@@ -506,6 +621,7 @@
                 }
                 states = states.filter(function (candidate) { return candidate !== state; });
                 item.remove();
+                updateActiveLayersEmptyState();
                 updateLayerOrderControls();
                 updateMapComposition();
             });
@@ -604,6 +720,7 @@
             state.retryButton = retry;
         }
         elements.layerList.appendChild(item);
+        updateActiveLayersEmptyState();
         updateLayerSearchText(state);
         if (state.zoneStyles) {
             addZoneControls(state, item);
@@ -682,6 +799,22 @@
             zoneItem.append(zoneHeader, zoneNameInput, opacityRow);
             zoneList.appendChild(zoneItem);
         });
+        // Grupo expansível: o Zoneamento recolhe por padrão e cada categoria
+        // mantém seu próprio toggle de visibilidade (em state.zoneStyles);
+        // expandir/recolher só esconde os controles, sem perder os toggles.
+        var zoneToggle = document.createElement('button');
+        zoneToggle.type = 'button';
+        zoneToggle.className = 'zone-group-toggle';
+        zoneToggle.setAttribute('aria-expanded', 'false');
+        zoneToggle.setAttribute('aria-label', 'Expandir ou recolher categorias do zoneamento');
+        zoneToggle.innerHTML = '<span class="zone-toggle-chevron">▾</span><span>Categorias do zoneamento ('
+            + state.zoneStyles.length + ')</span>';
+        zoneToggle.addEventListener('click', function () {
+            var collapsed = layerItem.classList.toggle('is-zone-collapsed');
+            zoneToggle.setAttribute('aria-expanded', String(!collapsed));
+        });
+        layerItem.classList.add('is-zone-collapsed');
+        layerItem.appendChild(zoneToggle);
         layerItem.appendChild(zoneList);
     }
 
@@ -708,7 +841,7 @@
             try {
                 addStateToMap(state);
                 addLayerControls(state);
-                if (state.id === 'limite-apabf') {
+                if (state.id === 'limite-apabf-revisado') {
                     addBoundaryToOverview(state);
                 }
             } catch (error) {
@@ -1006,7 +1139,7 @@
     }
 
     function layerDisplayRank(state) {
-        if (state.id === 'limite-apabf') {
+        if (state.id === 'limite-apabf-revisado') {
             return 1;
         }
         return state.id.indexOf('importado-') === 0 ? 2 : 0;
@@ -1037,8 +1170,7 @@
         elements.previewTitle.textContent = elements.title.value.trim() || 'Mapa sem título';
         var credits = basemapCredit();
         elements.previewSources.textContent = 'Fontes: ' + (elements.sources.value.trim() || 'não informadas') + (credits ? ' · ' + credits : '');
-        document.getElementById('preview-imagery-credit').textContent =
-            'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS';
+        document.getElementById('preview-imagery-credit').textContent = imageryCreditText();
         elements.previewAuthor.textContent = elements.author.value.trim() ? 'Responsável: ' + elements.author.value.trim() : '';
         elements.previewDate.textContent = elements.date.value ? 'Data: ' + formatDate(elements.date.value) : '';
         updateScaleAndCoordinates();
@@ -1051,6 +1183,18 @@
         }
         if (elements.basemap.value === 'satellite') {
             return '';
+        }
+        return '';
+    }
+
+    // Crédito da imagem de satélite conforme o mapa-base selecionado, usado
+    // na pré-visualização e nas exportações (PDF/PNG).
+    function imageryCreditText() {
+        if (elements.basemap.value === 'google-satellite') {
+            return 'Imagem de satélite: © Google';
+        }
+        if (elements.basemap.value === 'satellite') {
+            return 'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS';
         }
         return '';
     }
@@ -1084,6 +1228,15 @@
                 crossOrigin: true,
                 attribution: 'Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community'
             });
+        } else if (value === 'google-satellite') {
+            // Google Satellite (tiles mt1, lyrs=s). O Leaflet usa o mesmo
+            // padrão {z}/{x}/{y}; o crossOrigin permite a exportação para
+            // canvas, pois os tiles do Google enviam Access-Control-Allow-Origin.
+            baseLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+                maxZoom: 20,
+                crossOrigin: true,
+                attribution: 'Imagery © Google'
+            });
         }
         if (baseLayer) {
             baseLayer.addTo(map);
@@ -1111,6 +1264,7 @@
             touchZoom: false
         }).setView([-28.2, -48.8], 7);
         overviewMap.on('resize zoomend moveend', updateOverviewScale);
+        ensureOverviewBaseLayer();
         map.on('moveend zoomend', updateMapComposition);
         window.addEventListener('resize', function () {
             window.setTimeout(function () {
@@ -1121,14 +1275,34 @@
         });
     }
 
-    function addBoundaryToOverview(state) {
-        boundaryState = state;
-        overviewBounds = getOverviewBounds(state.bounds);
+    // O fundo do minimapa (Esri World Imagery) é criado na inicialização e
+    // não depende do carregamento do limite: antes, a camada de fundo só
+    // era adicionada dentro de addBoundaryToOverview, então quando o limite
+    // antigo falhava ao carregar (GeoJSON local, arquivo inexistente no
+    // repositório), o minimapa ficava sem fundo e sem limite. Agora o fundo
+    // aparece mesmo que o limite falhe; o limite revisado vem do R2, pelo
+    // mesmo mecanismo das demais camadas do Gerador.
+    function ensureOverviewBaseLayer() {
+        if (overviewBaseLayer) {
+            return;
+        }
         overviewBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 19,
             crossOrigin: true,
             attribution: 'Imagery &copy; Esri, Vantor, Earthstar Geographics, and the GIS User Community'
         }).addTo(overviewMap);
+    }
+
+    function addBoundaryToOverview(state) {
+        boundaryState = state;
+        overviewBounds = getOverviewBounds(state.bounds);
+        ensureOverviewBaseLayer();
+        if (overviewBoundaryCasing) {
+            overviewMap.removeLayer(overviewBoundaryCasing);
+        }
+        if (overviewBoundary) {
+            overviewMap.removeLayer(overviewBoundary);
+        }
         overviewBoundaryCasing = L.geoJSON(state.data, {
             style: { color: '#fff', weight: 2.2, opacity: 0.9, fillOpacity: 0 }
         }).addTo(overviewMap);
@@ -1156,11 +1330,22 @@
         }).filter(Boolean).map(function (table) {
             return table.toLocaleLowerCase('pt-BR');
         }));
+        // O Gerador usa só a linha do limite revisado como limite da APABF:
+        // as variantes antigas/adaptadas e o polígono revisado não entram
+        // no catálogo nem na pesquisa, para não haver dois "limites".
+        var excludedLimitTables = new Set([
+            'limites_apabf_linha_adaptado',
+            'limites_apabf_poligono_adaptado',
+            'limites_apabf_poligono_revisado'
+        ]);
         var colors = ['#367f8a', '#8a6ca8', '#b27b3f', '#4f8a5d', '#a45d59', '#597ea8'];
 
         publishedLayers.forEach(function (layer) {
             var table = layer.tabela;
             if (knownTables.has(table.toLocaleLowerCase('pt-BR'))) {
+                return;
+            }
+            if (excludedLimitTables.has(table.toLocaleLowerCase('pt-BR'))) {
                 return;
             }
             var sourceGeometry = String(layer.geometria || '').toLocaleLowerCase('pt-BR');
@@ -1189,6 +1374,8 @@
         var failures = [];
         return window.APABFR2.listLayers().then(function (publishedLayers) {
             var definitions = extendGeneratorCatalog(publishedLayers);
+            availableDefinitions = definitions;
+            updateLayerSearchResults();
             return window.GeradorGeometrias.loadLayersIndependently(definitions, function (definition) {
                 return definition.visible
                     ? loadDefinition(definition)
@@ -1219,11 +1406,15 @@
                 try {
                     if (!state.error && !state.unloaded) {
                         addStateToMap(state);
-                        if (state.id === 'limite-apabf') {
+                        if (state.id === 'limite-apabf-revisado') {
                             addBoundaryToOverview(state);
                         }
                     }
-                    addLayerControls(state);
+                    // Só camadas carregadas (ativas) ou com erro ganham item
+                    // no painel; as demais ficam disponíveis na pesquisa.
+                    if (!state.unloaded) {
+                        addLayerControls(state);
+                    }
                 } catch (error) {
                     if (state.layer && map.hasLayer(state.layer)) {
                         map.removeLayer(state.layer);
@@ -1245,6 +1436,7 @@
                     elements.layerList.appendChild(state.item);
                 }
             });
+            updateActiveLayersEmptyState();
             updateLayerOrderControls();
             if (boundaryState && boundaryState.layer && boundaryState.layer.getBounds().isValid()) {
                 if (boundaryState.visible) {
@@ -1258,8 +1450,8 @@
                 : 'Catálogo carregado; dados das camadas R2 serão baixados ao ativá-las.';
             elements.catalogStatus.classList.toggle('is-error', failures.length > 0);
             elements.mapStatus.textContent = boundaryState
-                ? 'Limite local da APABF em destaque; demais camadas R2 carregam sob demanda.'
-                : 'O limite local da APABF não está disponível; mapa de localização sem limite.';
+                ? 'Limite revisado da APABF em destaque; demais camadas R2 carregam sob demanda.'
+                : 'O limite revisado da APABF não está disponível; mapa de localização sem limite.';
             updateMapComposition();
         });
     }
@@ -1481,6 +1673,10 @@
         if (source === 'satellite') {
             return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + z + '/' + y + '/' + x;
         }
+        if (source === 'google-satellite') {
+            // Google usa a ordem x, y, z (diferente do padrão Esri z, y, x).
+            return 'https://mt1.google.com/vt/lyrs=s&x=' + x + '&y=' + y + '&z=' + z;
+        }
         return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/' + z + '/' + y + '/' + x;
     }
 
@@ -1689,6 +1885,12 @@
         context.fillText(label, x + width, y - 2 * scaleFactor);
     }
 
+    // Seta norte com proporções equilibradas: o desenho anterior usava um
+    // chevron de 0,48 × 1,25 (largura × altura), ou seja, ~2,6:1, o que
+    // deixava a seta esticada na exportação. A largura foi ampliada para
+    // 0,84 × 1,28 (~1,5:1) e o "N" aproximado do corpo da seta; o tamanho
+    // continua dado por `size`, sem distorção por redimensionamento, pois
+    // o canvas de exportação usa a mesma escala nos dois eixos.
     function drawNorthArrow(context, x, y, size) {
         context.save();
         context.translate(x, y);
@@ -1697,9 +1899,9 @@
         context.lineWidth = Math.max(2, size * 0.05);
         context.beginPath();
         context.moveTo(0, -size);
-        context.lineTo(size * 0.24, size * 0.25);
-        context.lineTo(0, size * 0.08);
-        context.lineTo(-size * 0.24, size * 0.25);
+        context.lineTo(size * 0.42, size * 0.28);
+        context.lineTo(0, size * 0.10);
+        context.lineTo(-size * 0.42, size * 0.28);
         context.closePath();
         context.strokeStyle = '#fff';
         context.lineWidth = Math.max(2, size * 0.13);
@@ -1709,19 +1911,20 @@
         context.fill();
         context.fillStyle = '#fff';
         context.beginPath();
-        context.moveTo(0, -size * 0.65);
-        context.lineTo(0, size * 0.05);
-        context.lineTo(-size * 0.11, size * 0.13);
+        context.moveTo(0, -size * 0.62);
+        context.lineTo(0, size * 0.02);
+        context.lineTo(-size * 0.19, size * 0.12);
         context.closePath();
         context.fill();
         context.font = 'bold ' + (size * 0.42) + 'px Arial';
         context.textAlign = 'center';
+        context.textBaseline = 'middle';
         context.fillStyle = '#111';
         context.lineJoin = 'round';
         context.lineWidth = Math.max(1.5, size * 0.07);
         context.strokeStyle = '#fff';
-        context.strokeText('N', 0, size * 0.72);
-        context.fillText('N', 0, size * 0.72);
+        context.strokeText('N', 0, size * 0.62);
+        context.fillText('N', 0, size * 0.62);
         context.restore();
     }
 
@@ -1845,7 +2048,7 @@
             context.fillStyle = '#465356';
             context.textAlign = 'center';
             context.font = '14px Arial';
-            context.fillText('Limite da APABF indisponível', x + width / 2, y + height / 2);
+            context.fillText('Limite revisado da APABF indisponível', x + width / 2, y + height / 2);
             return Promise.resolve();
         }
 
@@ -2101,7 +2304,7 @@
         var metadata = [
             'Coordenadas geográficas · SIRGAS 2000 / EPSG:4674',
             'Dados: ' + (elements.sources.value.trim() || 'não informadas'),
-            'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS',
+            imageryCreditText(),
             basemapCredit() ? 'Mapa-base: ' + basemapCredit() : '',
             manualCrsCredit(),
             elements.author.value.trim() ? 'Responsável: ' + elements.author.value.trim() : '',
@@ -2205,7 +2408,9 @@
             height: portrait ? 150 * scaleFactor : height - frameY - 14 * scaleFactor
         };
         var outputRatio = frame.width / Math.max(1, map.getSize().x);
-        var zoom = window.GeradorGeometrias.exportTileZoom(map.getZoom(), outputRatio, 23);
+        // Google Satellite vai até z=20; os demais fundos até z=23 na exportação.
+        var maxTileZoom = elements.basemap.value === 'google-satellite' ? 20 : 23;
+        var zoom = window.GeradorGeometrias.exportTileZoom(map.getZoom(), outputRatio, maxTileZoom);
         var projectedBounds = projectBounds(mapBounds, zoom);
         var fit = Math.min(frame.width / (projectedBounds.maxX - projectedBounds.minX), frame.height / (projectedBounds.maxY - projectedBounds.minY));
         var usedWidth = (projectedBounds.maxX - projectedBounds.minX) * fit;
@@ -2296,7 +2501,7 @@
                 var metadata = [
                     'Coordenadas geográficas · SIRGAS 2000 / EPSG:4674',
                     'Dados: ' + (elements.sources.value.trim() || 'não informadas'),
-                    'Imagem de satélite: Esri, Vantor, Earthstar Geographics e comunidade GIS',
+                    imageryCreditText(),
                     basemapCredit() ? 'Mapa-base: ' + basemapCredit() : '',
                     manualCrsCredit(),
                     elements.author.value.trim() ? 'Responsável: ' + elements.author.value.trim() : '',
