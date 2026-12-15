@@ -361,7 +361,7 @@
                     aria-labelledby="fauna-tab-pesquisa-button" hidden>
                     <h3>Pesquisa e filtros</h3>
                     <p>Os critérios preenchidos são combinados: um registro precisa corresponder a todos eles.</p>
-                    <p>Os filtros são aplicados aos pontos carregados na área visível. Aproxime o mapa para consultar ocorrências individuais.</p>
+                    <p>Os filtros são aplicados ao conjunto completo de ocorrências. Na primeira pesquisa, os tiles individuais são carregados uma vez e mantidos em cache nesta sessão. Você também pode salvar um resultado como camada independente no mapa.</p>
                     <form id="fauna-filter-form" class="fauna-filter-form">
                     <label for="fauna-filter-species">Buscar por nome científico</label>
                         <div class="fauna-species-search">
@@ -437,6 +437,11 @@
                             </button>
                             <button id="fauna-filter-clear" class="map-ui-button map-ui-button--secondary"
                                 type="button">Limpar filtros</button>
+                            <button id="fauna-filter-add-layer"
+                                class="map-ui-button map-ui-button--secondary fauna-filter-add-layer"
+                                type="button" disabled>
+                                Adicionar filtro como camada no mapa
+                            </button>
                         </div>
                     </form>
                     <p id="fauna-filter-status" class="fauna-filter-status" role="status" aria-live="polite">

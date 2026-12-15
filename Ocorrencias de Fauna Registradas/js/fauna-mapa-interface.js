@@ -224,6 +224,7 @@
         var filterForm = element('fauna-filter-form');
         var filterStatus = element('fauna-filter-status');
         var clearFiltersButton = element('fauna-filter-clear');
+        var addFilterLayerButton = element('fauna-filter-add-layer');
         var openOccurrenceId = null;
         var pendingTileRefresh = false;
         var refreshingTiles = false;
@@ -355,23 +356,14 @@
         function updateStatus(count) {
             filterStatus.classList.toggle('is-empty', count === 0);
             if (count === 0) {
-                filterStatus.textContent = tileSource
-                    ? 'Nenhuma ocorrência corresponde à pesquisa na área visível (0 de '
-                        + formatCount(renderedRecords.length) + ' carregadas; '
-                        + formatCount(tileSource.featureCount) + ' no conjunto).'
-                    : 'Nenhuma ocorrência corresponde à pesquisa (0 de '
-                        + formatCount(renderedRecords.length) + ' pontos/ocorrências).';
+                filterStatus.textContent = 'Nenhuma ocorrência corresponde à pesquisa (0 de '
+                    + formatCount(renderedRecords.length) + ' pontos/ocorrências).';
                 return;
             }
-            filterStatus.textContent = tileSource
-                ? formatCount(count) + (count === 1 ? ' ocorrência encontrada' : ' ocorrências encontradas')
-                    + ' na área visível — ' + formatCount(count) + ' de '
-                    + formatCount(renderedRecords.length) + ' registros carregados '
-                    + '(' + formatCount(tileSource.featureCount) + ' no conjunto).'
-                : formatCount(count)
-                    + (count === 1 ? ' ocorrência encontrada' : ' ocorrências encontradas')
-                    + ' — exibindo ' + formatCount(count) + ' pontos de '
-                    + formatCount(renderedRecords.length) + ' ocorrências.';
+            filterStatus.textContent = formatCount(count)
+                + (count === 1 ? ' ocorrência encontrada' : ' ocorrências encontradas')
+                + ' — exibindo ' + formatCount(count) + ' pontos de '
+                + formatCount(renderedRecords.length) + ' ocorrências.';
         }
 
         function updateMap(matchingRecords) {
@@ -386,33 +378,455 @@
             var filters = readFilters();
             if (filters.dateFrom !== null && filters.dateTo !== null
                 && filters.dateFrom > filters.dateTo) {
+                filterApplyGeneration += 1;
+                tileRequestGeneration += 1;
+                addFilterLayerButton.disabled = true;
+                if (currentFilterLayer) {
+                    map.removeLayer(currentFilterLayer);
+                    currentFilterLayer = null;
+                }
+                currentFilterRecords = [];
+                currentFilterName = '';
+                filterMode = false;
+                updateBaseLayerVisibility();
+                syncLayerTree();
+                if (tileSource && tempFilterLayers.length === 0) {
+                    updateTileViewport(true);
+                }
                 filterStatus.classList.add('is-empty');
                 filterStatus.textContent = 'A data inicial deve ser anterior ou igual à data final.';
                 return false;
             }
-            if (tileSource && map.getZoom() <= tileSource.clusterMaxZoom
-                && (filters.species.query || filters.commonName.query
-                    || filters.taxonomicClass || filters.dateFrom !== null || filters.dateTo !== null
-                    || filters.city || filters.segment || filters.institution || filters.condition
-                    || filters.sex || filters.developmentStage || filters.threatened)) {
-                filterStatus.classList.remove('is-empty');
-                filterStatus.textContent = 'Aproxime até o nível ' + tileSource.detailZoom
-                    + ' para aplicar os filtros às ocorrências na área visível.';
-                map.setZoom(tileSource.detailZoom);
+            if (tileSource) {
+                applyGlobalFilters(filters);
                 return true;
             }
-            if (tileSource && map.getZoom() <= tileSource.clusterMaxZoom) {
-                updateTileViewport();
-                return true;
-            }
-            updateMap(renderedRecords.filter(function (record) {
+            var matches = renderedRecords.filter(function (record) {
                 return matchesRecord(record.properties, filters);
-            }));
+            });
+            addFilterLayerButton.disabled = true;
+            updateMap(matches);
             return true;
         }
 
         var clusterSummaryLayer = tileSource ? global.L.layerGroup().addTo(map) : null;
         var tileRequestGeneration = 0;
+        var filterApplyGeneration = 0;
+        var allDetailRecordsPromise = null;
+        var filterLayerSequence = 0;
+        var filterMode = false;
+        var currentFilterLayer = null;
+        var currentFilterRecords = [];
+        var currentFilterName = '';
+        var tempFilterLayers = [];
+        var baseLayerWasVisible = map.hasLayer(cluster);
+        var baseOccurrenceLayer = tileSource
+            ? global.L.layerGroup([cluster, clusterSummaryLayer])
+            : cluster;
+
+        if (tileSource) {
+            map.removeLayer(cluster);
+            map.removeLayer(clusterSummaryLayer);
+            baseOccurrenceLayer.addTo(map);
+            baseLayerWasVisible = true;
+        }
+
+        function cloneLayerTree(nodes) {
+            return (nodes || []).map(function (node) {
+                var copy = {};
+                Object.keys(node).forEach(function (key) {
+                    if (key === 'children') {
+                        copy.children = cloneLayerTree(node.children);
+                    } else {
+                        copy[key] = node[key] === cluster && tileSource
+                            ? baseOccurrenceLayer
+                            : node[key];
+                    }
+                });
+                return copy;
+            });
+        }
+
+        var baseLayerTree = cloneLayerTree(global.overlaysTree || []);
+
+        function cloneTreeWithoutBase(nodes) {
+            return (nodes || []).reduce(function (result, node) {
+                if (node.layer === baseOccurrenceLayer) {
+                    return result;
+                }
+                var copy = {};
+                Object.keys(node).forEach(function (key) {
+                    copy[key] = key === 'children'
+                        ? cloneTreeWithoutBase(node.children)
+                        : node[key];
+                });
+                result.push(copy);
+                return result;
+            }, []);
+        }
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, function (character) {
+                return {
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    '"': '&quot;',
+                    "'": '&#39;'
+                }[character];
+            });
+        }
+
+        function syncLayerTree() {
+            if (!global.lay || typeof global.lay.setOverlayTree !== 'function') {
+                return;
+            }
+            var hasFilteredLayers = filterMode || tempFilterLayers.length > 0;
+            var tree = hasFilteredLayers
+                ? cloneTreeWithoutBase(baseLayerTree)
+                : cloneLayerTree(baseLayerTree);
+            if (filterMode && currentFilterLayer) {
+                tree.push({
+                    label: '<span class="fauna-filter-layer-swatch" style="background-color:#176b87"></span>'
+                        + 'Resultado do filtro atual — ' + formatCount(currentFilterRecords.length)
+                        + ' ocorrências',
+                    layer: currentFilterLayer
+                });
+            }
+            tempFilterLayers.forEach(function (entry) {
+                tree.push({
+                    label: '<span class="fauna-filter-layer-swatch" style="background-color:'
+                        + entry.color + '"></span>' + escapeHtml(entry.label) + ' — '
+                        + formatCount(entry.count) + ' ocorrências'
+                        + '<button type="button" class="fauna-filter-layer-remove"'
+                        + ' data-filter-layer-remove="' + entry.id + '"'
+                        + ' aria-label="Remover ' + escapeHtml(entry.label) + '">×</button>',
+                    layer: entry.layer
+                });
+            });
+            global.lay.setOverlayTree(tree);
+        }
+
+        function updateBaseLayerVisibility() {
+            if (filterMode || tempFilterLayers.length > 0) {
+                map.removeLayer(baseOccurrenceLayer);
+            } else if (baseLayerWasVisible) {
+                baseOccurrenceLayer.addTo(map);
+            }
+        }
+
+        function loadAllDetailRecords() {
+            if (allDetailRecordsPromise) {
+                return allDetailRecordsPromise;
+            }
+            var indexedTiles = tileSource.tileIndex[String(tileSource.detailZoom)];
+            var tileCoordinates = Array.from(indexedTiles || []);
+            if (!tileCoordinates.length) {
+                return Promise.reject(new Error('O índice não contém tiles no zoom de detalhe.'));
+            }
+            var completedTiles = 0;
+            filterStatus.classList.remove('is-empty');
+            filterStatus.textContent = 'Carregando todos os registros: 0 de '
+                + formatCount(tileCoordinates.length) + ' tiles individuais…';
+            allDetailRecordsPromise = Promise.all(tileCoordinates.map(function (coordinate) {
+                var parts = typeof coordinate === 'string'
+                    ? coordinate.split('/')
+                    : [coordinate.x, coordinate.y];
+                var x = Number(parts[0]);
+                var y = Number(parts[1]);
+                if (!Number.isInteger(x) || !Number.isInteger(y)) {
+                    return Promise.reject(new Error('O índice de tiles contém uma coordenada inválida.'));
+                }
+                return global.APABFR2.loadVectorTile(
+                    'ocorrencias_fauna_individual_2015_2025',
+                    tileSource.detailZoom,
+                    x,
+                    y
+                ).then(function (features) {
+                    completedTiles += 1;
+                    filterStatus.textContent = 'Carregando todos os registros: '
+                        + formatCount(completedTiles) + ' de '
+                        + formatCount(tileCoordinates.length) + ' tiles individuais…';
+                    return features;
+                });
+            })).then(function (tileFeatures) {
+                var recordsById = new Map();
+                tileFeatures.forEach(function (features) {
+                    features.forEach(function (feature) {
+                        if (!feature || !feature.properties || feature.properties.__cluster) {
+                            return;
+                        }
+                        var identifier = String(
+                            feature.properties['Identificador da ocorrência'] || ''
+                        ).trim();
+                        var coordinates = feature.geometry && feature.geometry.coordinates;
+                        if (!identifier || !Array.isArray(coordinates)
+                            || !Number.isFinite(Number(coordinates[0]))
+                            || !Number.isFinite(Number(coordinates[1]))
+                            || Number(coordinates[0]) < -180 || Number(coordinates[0]) > 180
+                            || Number(coordinates[1]) < -90 || Number(coordinates[1]) > 90) {
+                            throw new Error('Um tile de detalhe contém uma ocorrência ou coordenada inválida.');
+                        }
+                        if (!recordsById.has(identifier)) {
+                            recordsById.set(identifier, feature);
+                        }
+                    });
+                });
+                if (recordsById.size !== tileSource.featureCount) {
+                    throw new Error('Os tiles individuais forneceram '
+                        + formatCount(recordsById.size) + ' de '
+                        + formatCount(tileSource.featureCount) + ' ocorrências esperadas.');
+                }
+                return Array.from(recordsById.values());
+            }).catch(function (error) {
+                allDetailRecordsPromise = null;
+                throw error;
+            });
+            return allDetailRecordsPromise;
+        }
+
+        function describeFilters(filters) {
+            var labels = [];
+            if (filters.species.query) {
+                labels.push(filters.species.selected || element('fauna-filter-species').value.trim());
+            }
+            if (filters.commonName.query) {
+                labels.push(filters.commonName.selected || element('fauna-filter-common-name').value.trim());
+            }
+            [
+                ['fauna-filter-class', filters.taxonomicClass],
+                ['fauna-filter-city', filters.city],
+                ['fauna-filter-segment', filters.segment],
+                ['fauna-filter-institution', filters.institution],
+                ['fauna-filter-condition', filters.condition],
+                ['fauna-filter-sex', filters.sex],
+                ['fauna-filter-stage', filters.developmentStage],
+                ['fauna-filter-threatened', filters.threatened]
+            ].forEach(function (entry) {
+                if (entry[1]) {
+                    labels.push(entry[1]);
+                }
+            });
+            var dateFrom = element('fauna-filter-date-from').value;
+            var dateTo = element('fauna-filter-date-to').value;
+            if (dateFrom || dateTo) {
+                labels.push((dateFrom || 'início') + ' a ' + (dateTo || 'hoje'));
+            }
+            return labels.length ? labels.join(' · ') : 'Todos os registros';
+        }
+
+        function createFilterLayer(records, color, shouldContinue, onProgress) {
+            var layer = new global.L.MarkerClusterGroup({
+                showCoverageOnHover: false,
+                chunkedLoading: true,
+                chunkInterval: 200,
+                chunkDelay: 50,
+                maxClusterRadius: function (zoom) {
+                    if (zoom >= 16) return 12;
+                    if (zoom >= 13) return 20;
+                    if (zoom >= 10) return 30;
+                    return 38;
+                },
+                spiderfyOnMaxZoom: true,
+                zoomToBoundsOnClick: true,
+                spiderfyDistanceMultiplier: 2,
+                iconCreateFunction: function (clusterMarker) {
+                    return global.L.divIcon({
+                        className: 'fauna-filter-cluster',
+                        html: '<div style="background-color:' + color + '">'
+                            + formatCount(clusterMarker.getChildCount()) + '</div>',
+                        iconSize: [42, 42]
+                    });
+                }
+            });
+            layer.addTo(map);
+            var ready = new Promise(function (resolve) {
+                var index = 0;
+                function addNextChunk() {
+                    if (!shouldContinue()) {
+                        map.removeLayer(layer);
+                        resolve(false);
+                        return;
+                    }
+                    var end = Math.min(index + 500, records.length);
+                    var markers = [];
+                    for (; index < end; index += 1) {
+                        var feature = records[index];
+                        var coordinates = feature.geometry.coordinates;
+                        var marker = global.L.marker([coordinates[1], coordinates[0]], {
+                            icon: global.L.divIcon({
+                                className: 'fauna-filter-point',
+                                html: '<span style="background-color:' + color + '"></span>',
+                                iconSize: [18, 18],
+                                iconAnchor: [9, 9]
+                            }),
+                            title: String(feature.properties['Identificador da ocorrência'] || '')
+                        });
+                        marker.feature = feature;
+                        global.FaunaOccurrences.bindPopup(feature, marker);
+                        markers.push(marker);
+                    }
+                    if (markers.length) {
+                        layer.addLayers(markers);
+                    }
+                    onProgress(index, records.length);
+                    if (index < records.length) {
+                        global.setTimeout(addNextChunk, 0);
+                    } else {
+                        resolve(true);
+                    }
+                }
+                addNextChunk();
+            });
+            return { layer: layer, ready: ready };
+        }
+
+        function nextFilterColor() {
+            filterLayerSequence += 1;
+            return 'hsl(' + Math.round((filterLayerSequence * 137.508) % 360)
+                + ' 68% 38%)';
+        }
+
+        function applyGlobalFilters(filters) {
+            var generation = ++filterApplyGeneration;
+            tileRequestGeneration += 1;
+            addFilterLayerButton.disabled = true;
+            filterStatus.classList.remove('is-empty');
+            filterStatus.textContent = 'Preparando o filtro para todo o conjunto…';
+            if (currentFilterLayer) {
+                map.removeLayer(currentFilterLayer);
+                currentFilterLayer = null;
+            }
+            filterMode = true;
+            updateBaseLayerVisibility();
+            syncLayerTree();
+
+            loadAllDetailRecords().then(function (records) {
+                if (generation !== filterApplyGeneration) {
+                    return null;
+                }
+                currentFilterRecords = records.filter(function (feature) {
+                    return matchesRecord(feature.properties, filters);
+                });
+                currentFilterName = describeFilters(filters);
+                var matchingCount = currentFilterRecords.length;
+                var layerData = createFilterLayer(
+                    currentFilterRecords,
+                    '#176b87',
+                    function () { return generation === filterApplyGeneration; },
+                    function (rendered, total) {
+                        filterStatus.textContent = 'Renderizando ' + formatCount(rendered)
+                            + ' de ' + formatCount(total) + ' ocorrências do filtro…';
+                    }
+                );
+                currentFilterLayer = layerData.layer;
+                syncLayerTree();
+                return layerData.ready.then(function (rendered) {
+                    if (!rendered || generation !== filterApplyGeneration) {
+                        return null;
+                    }
+                    filterStatus.classList.toggle('is-empty', matchingCount === 0);
+                    filterStatus.textContent = matchingCount
+                        ? formatCount(matchingCount) + ' de '
+                            + formatCount(tileSource.featureCount)
+                            + ' ocorrências correspondem ao filtro em todo o conjunto.'
+                        : 'Nenhuma ocorrência corresponde ao filtro (0 de '
+                            + formatCount(tileSource.featureCount) + ' no conjunto).';
+                    addFilterLayerButton.disabled = matchingCount === 0;
+                    syncLayerTree();
+                    return true;
+                });
+            }).catch(function (error) {
+                if (generation !== filterApplyGeneration) {
+                    return;
+                }
+                filterMode = false;
+                currentFilterLayer = null;
+                currentFilterRecords = [];
+                updateBaseLayerVisibility();
+                syncLayerTree();
+                updateTileViewport(true);
+                filterStatus.classList.add('is-empty');
+                filterStatus.textContent = 'Não foi possível aplicar o filtro global: ' + error.message;
+                console.error('Falha ao carregar os tiles completos para o filtro global.', error);
+            });
+        }
+
+        function addCurrentFilterLayer() {
+            if (!filterMode || !currentFilterRecords.length) {
+                return;
+            }
+            var generation = filterApplyGeneration;
+            var entry = {
+                id: 'fauna-filter-layer-' + (filterLayerSequence + 1),
+                color: nextFilterColor(),
+                label: 'Filtro: ' + currentFilterName,
+                count: currentFilterRecords.length,
+                layer: null
+            };
+            tempFilterLayers.push(entry);
+            if (currentFilterLayer) {
+                map.removeLayer(currentFilterLayer);
+                currentFilterLayer = null;
+            }
+            filterMode = false;
+            addFilterLayerButton.disabled = true;
+            var layerData = createFilterLayer(
+                currentFilterRecords,
+                entry.color,
+                function () { return tempFilterLayers.indexOf(entry) !== -1; },
+                function () {}
+            );
+            entry.layer = layerData.layer;
+            updateBaseLayerVisibility();
+            syncLayerTree();
+            filterStatus.classList.remove('is-empty');
+            filterStatus.textContent = 'Camada "' + entry.label + '" adicionada com '
+                + formatCount(entry.count) + ' ocorrências.';
+            layerData.ready.then(function (rendered) {
+                if (rendered && tempFilterLayers.indexOf(entry) !== -1
+                    && generation === filterApplyGeneration) {
+                    syncLayerTree();
+                }
+            });
+        }
+
+        function removeFilterLayer(id) {
+            var index = tempFilterLayers.findIndex(function (entry) {
+                return entry.id === id;
+            });
+            if (index < 0) {
+                return;
+            }
+            map.removeLayer(tempFilterLayers[index].layer);
+            tempFilterLayers.splice(index, 1);
+            updateBaseLayerVisibility();
+            syncLayerTree();
+            if (!filterMode && tempFilterLayers.length === 0) {
+                tileRequestGeneration += 1;
+                updateTileViewport();
+            }
+        }
+
+        if (global.lay && typeof global.lay.getContainer === 'function') {
+            var layerControlContainer = global.lay.getContainer();
+            if (layerControlContainer) {
+                layerControlContainer.addEventListener('click', function (event) {
+                    var target = event.target;
+                    var removeButton = target && target.closest
+                        ? target.closest('[data-filter-layer-remove]')
+                        : null;
+                    if (!removeButton) {
+                        return;
+                    }
+                    event.preventDefault();
+                    event.stopPropagation();
+                    removeFilterLayer(removeButton.getAttribute('data-filter-layer-remove'));
+                }, true);
+            }
+        }
+        syncLayerTree();
+
         function viewportTiles(zoom) {
             var bounds = map.getBounds();
             var northWest = map.project(bounds.getNorthWest(), zoom);
@@ -457,8 +871,8 @@
             return marker;
         }
 
-        function updateTileViewport() {
-            if (!tileSource) {
+        function updateTileViewport(preserveStatus) {
+            if (!tileSource || filterMode || tempFilterLayers.length > 0) {
                 return;
             }
             if (openOccurrenceId) {
@@ -473,10 +887,12 @@
                 ? Math.max(tileSource.minZoom, mapZoom)
                 : tileSource.detailZoom;
             var requestedTiles = viewportTiles(tileZoom);
-            filterStatus.classList.remove('is-empty');
-            filterStatus.textContent = isClusterZoom
-                ? 'Carregando os agrupamentos da área visível…'
-                : 'Carregando ocorrências da área visível…';
+            if (!preserveStatus) {
+                filterStatus.classList.remove('is-empty');
+                filterStatus.textContent = isClusterZoom
+                    ? 'Carregando os agrupamentos da área visível…'
+                    : 'Carregando ocorrências da área visível…';
+            }
 
             Promise.all(requestedTiles.map(function (tile) {
                 return global.APABFR2.loadVectorTile(
@@ -513,10 +929,13 @@
                         clusterCount += Number(feature.properties.cluster_count);
                         clusterSummaryLayer.addLayer(makeClusterMarker(feature));
                     });
-                    filterStatus.classList.remove('is-empty');
-                    filterStatus.textContent = formatCount(clusterCount)
-                        + ' ocorrências resumidas em ' + formatCount(clusterSummaryLayer.getLayers().length)
-                        + ' agrupamentos na área visível. Aproxime para consultar os pontos individuais.';
+                    if (!preserveStatus) {
+                        filterStatus.classList.remove('is-empty');
+                        filterStatus.textContent = formatCount(clusterCount)
+                            + ' ocorrências resumidas em '
+                            + formatCount(clusterSummaryLayer.getLayers().length)
+                            + ' agrupamentos na área visível. Aproxime para consultar os pontos individuais.';
+                    }
                     refreshingPopupId = null;
                     refreshingTiles = false;
                     return;
@@ -571,7 +990,15 @@
                         properties: feature.properties
                     });
                 });
-                applyFilters();
+                cluster.clearLayers();
+                cluster.addLayers(renderedRecords.map(function (record) {
+                    return record.layer;
+                }));
+                if (!preserveStatus) {
+                    filterStatus.classList.remove('is-empty');
+                    filterStatus.textContent = formatCount(renderedRecords.length)
+                        + ' ocorrências individuais carregadas na área visível.';
+                }
                 if (popupOccurrenceId) {
                     var popupLayer = sourceLayer.getLayers().find(function (featureLayer) {
                         return String(featureLayer.feature.properties['Identificador da ocorrência']) ===
@@ -712,13 +1139,33 @@
             filterForm.reset();
             speciesSearch.clear();
             commonNameSearch.clear();
+            filterApplyGeneration += 1;
+            addFilterLayerButton.disabled = true;
+            if (currentFilterLayer) {
+                map.removeLayer(currentFilterLayer);
+                currentFilterLayer = null;
+            }
+            currentFilterRecords = [];
+            currentFilterName = '';
+            filterMode = false;
+            updateBaseLayerVisibility();
+            syncLayerTree();
             fitOverview();
             if (tileSource) {
                 updateTileViewport();
             } else {
                 updateMap(renderedRecords);
             }
+            if (tempFilterLayers.length > 0) {
+                filterStatus.classList.remove('is-empty');
+                filterStatus.textContent = 'Filtros limpos. '
+                    + formatCount(tempFilterLayers.length)
+                    + (tempFilterLayers.length === 1
+                        ? ' camada salva continua no mapa.'
+                        : ' camadas salvas continuam no mapa.');
+            }
         });
+        addFilterLayerButton.addEventListener('click', addCurrentFilterLayer);
 
         welcomeClose.addEventListener('click', closeWelcome);
         welcomeContinue.addEventListener('click', closeWelcome);

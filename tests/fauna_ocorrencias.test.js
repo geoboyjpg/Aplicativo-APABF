@@ -88,7 +88,37 @@ test('fauna map uses indexed viewport MVT tiles and only loads the full GeoJSON 
     assert.match(interfaceScript, /Carregar GeoJSON completo manualmente/);
     assert.match(mapPage, /features: \[\]/);
     assert.doesNotMatch(mapPage, /data\/ocorrencias-fauna-2015-2025\.js/);
-    assert.match(mapPage, /filtros são aplicados aos pontos carregados na área visível/);
+    assert.match(mapPage, /filtros são aplicados ao conjunto completo de ocorrências/);
+});
+
+test('global filters load and cache every indexed detail tile without downloading the full GeoJSON', function () {
+    const interfaceScript = fs.readFileSync(MAP_INTERFACE, 'utf8');
+
+    assert.match(interfaceScript, /allDetailRecordsPromise/);
+    assert.match(interfaceScript, /tileSource\.tileIndex\[String\(tileSource\.detailZoom\)\]/);
+    assert.match(interfaceScript, /loadVectorTile\([\s\S]*?tileSource\.detailZoom/);
+    assert.match(interfaceScript, /recordsById\.has\(identifier\)/);
+    assert.match(interfaceScript, /recordsById\.size !== tileSource\.featureCount/);
+    assert.match(interfaceScript, /Carregando todos os registros:/);
+    assert.match(interfaceScript, /correspondem ao filtro em todo o conjunto/);
+    assert.match(interfaceScript, /allDetailRecordsPromise = null/);
+});
+
+test('temporary filter layers are independent, controllable in the legend, and use occurrence popups', function () {
+    const mapPage = fs.readFileSync(MAP_PAGE, 'utf8');
+    const interfaceScript = fs.readFileSync(MAP_INTERFACE, 'utf8');
+    const styles = fs.readFileSync(MAP_STYLES, 'utf8');
+
+    assert.match(mapPage, /id="fauna-filter-add-layer"/);
+    assert.match(interfaceScript, /setOverlayTree\(tree\)/);
+    assert.match(interfaceScript, /data-filter-layer-remove/);
+    assert.match(interfaceScript, /tempFilterLayers\.push\(entry\)/);
+    assert.match(interfaceScript, /tempFilterLayers\.splice\(index, 1\)/);
+    assert.match(interfaceScript, /FaunaOccurrences\.bindPopup\(feature, marker\)/);
+    assert.match(interfaceScript, /filterMode \|\| tempFilterLayers\.length > 0/);
+    assert.match(styles, /fauna-filter-point/);
+    assert.match(styles, /fauna-filter-cluster/);
+    assert.match(styles, /fauna-filter-layer-remove/);
 });
 
 test('filter controls use source fields and only update clusters when submitted', function () {
