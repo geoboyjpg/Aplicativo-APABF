@@ -224,6 +224,10 @@
         var filterForm = element('fauna-filter-form');
         var filterStatus = element('fauna-filter-status');
         var clearFiltersButton = element('fauna-filter-clear');
+        var openOccurrenceId = null;
+        var pendingTileRefresh = false;
+        var refreshingTiles = false;
+        var refreshingPopupId = null;
         if (!Array.isArray(filterRecords) || !faunaSearch) {
             throw new Error('O mapa ou a base de ocorrências não foi inicializado corretamente.');
         }
@@ -457,6 +461,11 @@
             if (!tileSource) {
                 return;
             }
+            if (openOccurrenceId) {
+                pendingTileRefresh = true;
+                return;
+            }
+            pendingTileRefresh = false;
             var generation = ++tileRequestGeneration;
             var mapZoom = Math.floor(map.getZoom());
             var isClusterZoom = mapZoom <= tileSource.clusterMaxZoom;
@@ -484,6 +493,9 @@
                     return all.concat(current);
                 }, []);
                 var visibleBounds = map.getBounds();
+                var popupOccurrenceId = openOccurrenceId;
+                refreshingTiles = true;
+                refreshingPopupId = popupOccurrenceId;
                 sourceLayer.clearLayers();
                 cluster.clearLayers();
                 clusterSummaryLayer.clearLayers();
@@ -505,6 +517,8 @@
                     filterStatus.textContent = formatCount(clusterCount)
                         + ' ocorrências resumidas em ' + formatCount(clusterSummaryLayer.getLayers().length)
                         + ' agrupamentos na área visível. Aproxime para consultar os pontos individuais.';
+                    refreshingPopupId = null;
+                    refreshingTiles = false;
                     return;
                 }
 
@@ -537,16 +551,49 @@
                     if (!feature || !feature.properties) {
                         throw new Error('Uma ocorrência MVT não possui seus atributos originais.');
                     }
+                    var occurrenceId = String(feature.properties['Identificador da ocorrência'] || '');
+                    featureLayer.on('popupopen', function () {
+                        openOccurrenceId = occurrenceId;
+                    });
+                    featureLayer.on('popupclose', function () {
+                        if (openOccurrenceId === occurrenceId) {
+                            if (refreshingTiles && refreshingPopupId === occurrenceId) {
+                                return;
+                            }
+                            openOccurrenceId = null;
+                            if (pendingTileRefresh && !refreshingTiles) {
+                                updateTileViewport();
+                            }
+                        }
+                    });
                     renderedRecords.push({
                         layer: featureLayer,
                         properties: feature.properties
                     });
                 });
                 applyFilters();
+                if (popupOccurrenceId) {
+                    var popupLayer = sourceLayer.getLayers().find(function (featureLayer) {
+                        return String(featureLayer.feature.properties['Identificador da ocorrência']) ===
+                            popupOccurrenceId;
+                    });
+                    if (popupLayer) {
+                        popupLayer.openPopup();
+                    } else if (openOccurrenceId === popupOccurrenceId) {
+                        openOccurrenceId = null;
+                    }
+                }
+                refreshingPopupId = null;
+                refreshingTiles = false;
+                if (pendingTileRefresh && !openOccurrenceId) {
+                    updateTileViewport();
+                }
             }).catch(function (error) {
                 if (generation !== tileRequestGeneration) {
                     return;
                 }
+                refreshingPopupId = null;
+                refreshingTiles = false;
                 sourceLayer.clearLayers();
                 cluster.clearLayers();
                 clusterSummaryLayer.clearLayers();

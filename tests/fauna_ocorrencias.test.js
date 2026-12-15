@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const MAP_PAGE = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'index.html');
@@ -11,6 +12,7 @@ const MAP_SCRIPT = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'js', 'fa
 const MAP_INTERFACE = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'js', 'fauna-mapa-interface.js');
 const MAP_SEARCH = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'js', 'fauna-buscas.js');
 const MAP_STYLES = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'css', 'fauna-ocorrencias.css');
+const PHOTO_MANIFEST = path.join(ROOT, 'Ocorrencias de Fauna Registradas', 'data', 'fotos-especies-curadas.js');
 
 function readYearDetails(year) {
     const sourcePath = path.join(
@@ -48,6 +50,7 @@ test('fauna map uses the shared navigation and welcome modal patterns', function
     assert.match(mapPage, /data-tab="pesquisa"[\s\S]*Pesquisa/);
     assert.match(mapPage, /Mapa de Ocorrências de Fauna – PMP/);
     assert.match(mapPage, /src="\.\.\/apabf-r2-geodata\.js"/);
+    assert.match(mapPage, /src="data\/fotos-especies-curadas\.js"/);
     assert.match(mapPage, /var json_OcorrnciasdeFaunaindividual_1 = \{type: 'FeatureCollection', features: \[\]\}/);
     assert.doesNotMatch(mapPage, /src="data\/ocorrencias-fauna-2015-2025\.js"/);
     assert.match(fs.readFileSync(MAP_INTERFACE, 'utf8'), /loadLayer\(\s*'ocorrencias_fauna_individual_2015_2025'/);
@@ -223,7 +226,11 @@ test('iNaturalist lookups require research-grade live community identifications'
     assert.match(helper, /lifeStatusTermId = 17/);
     assert.match(helper, /aliveTermValueId = 18/);
     assert.match(helper, /identifications_most_agree === true/);
-    assert.match(helper, /community_taxon_id\) === Number\(taxon\.id\)/);
+    assert.match(helper, /Number\(observation\.community_taxon_id\) === observedTaxonId/);
+    assert.match(helper, /api\.inaturalist\.org\/v1\/taxa\/autocomplete/);
+    assert.match(helper, /taxon_id:\s*String\(taxonId\)/);
+    assert.match(helper, /candidate\.matched_term/);
+    assert.match(helper, /thalasseus sandvicensis acuflavidus/i);
     assert.match(helper, /observation\.captive === false/);
     assert.match(helper, /statusAnnotations\.length > 0/);
     assert.match(helper, /controlled_value_id\) === aliveTermValueId/);
@@ -236,6 +243,33 @@ test('iNaturalist lookups require research-grade live community identifications'
     assert.match(helper, /localStorage/);
     assert.match(helper, /pendingRequests/);
     assert.match(helper, /1100 - \(Date\.now\(\) - lastRequestAt\)/);
+});
+
+test('curated species photos include usable credits and hide unverified carcass or distant images', function () {
+    const context = { window: {} };
+    const manifestSource = fs.readFileSync(PHOTO_MANIFEST, 'utf8');
+    const helper = fs.readFileSync(MAP_SCRIPT, 'utf8');
+    vm.runInNewContext(manifestSource, context);
+
+    const manifest = context.window.FaunaCuratedSpeciesPhotos;
+    for (const species of ['lagenodelphis hosei', 'pachyptila belcheri', 'stenella clymene']) {
+        assert.equal(manifest[species].photos.length, 1);
+    }
+    for (const species of ['kogia breviceps', 'kogia sima', 'steno bredanensis']) {
+        assert.equal(manifest[species].noVerifiedPhoto, true);
+        assert.ok(manifest[species].reason);
+    }
+    for (const entry of Object.values(manifest)) {
+        for (const photo of entry.photos || []) {
+            assert.match(photo.url, /^https:\/\/inaturalist-open-data\.s3\.amazonaws\.com\//);
+            assert.match(photo.sourceUrl, /^https:\/\/www\.inaturalist\.org\/observations\//);
+            assert.ok(photo.author);
+            assert.ok(['cc0', 'cc-by', 'cc-by-sa'].includes(photo.license));
+        }
+    }
+    assert.match(helper, /function curatedGallery\(species\)/);
+    assert.match(helper, /var curated = curatedGallery\(species\)/);
+    assert.match(helper, /var cachePrefix = 'apabf\.fauna\.photo\.v4:'/);
 });
 
 test('photo gallery prefers distinct observations and lazy-loads each selected image', function () {
@@ -253,6 +287,23 @@ test('photo gallery prefers distinct observations and lazy-loads each selected i
     assert.match(helper, /fauna-gallery__error/);
     assert.match(helper, /Fotografia ilustrativa indisponível para esta espécie\./);
     assert.match(helper, /Imagem ilustrativa da espécie – não corresponde necessariamente ao indivíduo registrado\./);
+});
+
+test('popup auto-pans around controls and recalculates after the asynchronous photo arrives', function () {
+    const helper = fs.readFileSync(MAP_SCRIPT, 'utf8');
+    const mapInterface = fs.readFileSync(MAP_INTERFACE, 'utf8');
+
+    assert.match(helper, /autoPan:\s*true/);
+    assert.match(helper, /maxWidth:\s*Math\.max\(160,\s*Math\.min\(360,\s*viewportWidth\s*-\s*110\)\)/);
+    assert.match(helper, /autoPanPaddingTopLeft:\s*\[52,\s*64\]/);
+    assert.match(helper, /autoPanPaddingBottomRight:\s*\[16,\s*112\]/);
+    assert.match(helper, /function updatePopupLayout\(\)[\s\S]*?popup\.isOpen\(\)[\s\S]*?popup\.update\(\)/);
+    assert.match(helper, /image\.addEventListener\('load'[\s\S]*?onPopupContentChange\(\)/);
+    assert.match(helper, /renderGallery\(photoContainer,\s*species,\s*event\.popup\)/);
+    assert.match(mapInterface, /var popupOccurrenceId = openOccurrenceId/);
+    assert.match(mapInterface, /if \(popupLayer\)\s*\{\s*popupLayer\.openPopup\(\)/);
+    assert.match(mapInterface, /if \(openOccurrenceId\)\s*\{\s*pendingTileRefresh = true/);
+    assert.match(mapInterface, /if \(pendingTileRefresh && !refreshingTiles\)/);
 });
 
 test('SIMBA photos are occurrence-specific and require explicit consent before loading', function () {

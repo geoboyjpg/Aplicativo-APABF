@@ -1,7 +1,7 @@
 (function (global) {
     'use strict';
 
-    var cachePrefix = 'apabf.fauna.photo.v3:';
+    var cachePrefix = 'apabf.fauna.photo.v4:';
     var cacheDuration = 30 * 24 * 60 * 60 * 1000;
     var emptyCacheDuration = 6 * 60 * 60 * 1000;
     var lifeStatusTermId = 17;
@@ -22,9 +22,13 @@
     };
     var memoryCache = Object.create(null);
     var pendingRequests = Object.create(null);
+    var taxonPromises = Object.create(null);
     var requestQueue = Promise.resolve();
     var lastRequestAt = 0;
     var activeModal = null;
+    var taxonSearchOverrides = {
+        'thalasseus acuflavidus': 'Thalasseus sandvicensis acuflavidus'
+    };
 
     function createElement(tagName, className, text) {
         var element = document.createElement(tagName);
@@ -125,16 +129,19 @@
         return photoUrl.href;
     }
 
-    function isEligibleObservation(observation, species) {
+    function isEligibleObservation(observation, taxonId) {
         var taxon = observation.taxon || {};
+        var observedTaxonId = Number(taxon.id);
+        var taxonMatches = observedTaxonId === taxonId
+            || (Array.isArray(taxon.ancestor_ids) && taxon.ancestor_ids.indexOf(taxonId) !== -1);
         var statusAnnotations = (observation.annotations || []).filter(function (annotation) {
             return Number(annotation.controlled_attribute_id) === lifeStatusTermId;
         });
 
         return observation.quality_grade === 'research' &&
             observation.identifications_most_agree === true &&
-            Number(observation.community_taxon_id) === Number(taxon.id) &&
-            String(taxon.name || '').trim().toLowerCase() === species.trim().toLowerCase() &&
+            Number(observation.community_taxon_id) === observedTaxonId &&
+            taxonMatches &&
             observation.captive === false &&
             statusAnnotations.length > 0 &&
             statusAnnotations.every(function (annotation) {
@@ -174,11 +181,48 @@
         }, []);
     }
 
-    function findRepresentativePhotos(data, species) {
+    function curatedGallery(species) {
+        var manifest = global.FaunaCuratedSpeciesPhotos;
+        var entry = manifest && manifest[makeCacheKey(species)];
+        if (!entry) {
+            return null;
+        }
+        if (entry.noVerifiedPhoto === true) {
+            return [];
+        }
+
+        var photos = (entry.photos || []).map(function (photo) {
+            var license = photoLicenses[String(photo.license || '').toLowerCase()];
+            var imageUrl = buildPhotoUrl(photo.url);
+            if (!license || !imageUrl || !photo.observationId) {
+                console.error('Uma fotografia curada de "' + species + '" possui metadados inválidos.');
+                return null;
+            }
+            return {
+                photoId: String(photo.photoId),
+                observationId: String(photo.observationId),
+                kind: 'illustrative',
+                area: 0,
+                observationVotes: 0,
+                imageUrl: imageUrl,
+                license: license,
+                attribution: String(photo.author || 'Autoria não informada'),
+                observationUrl: photo.sourceUrl ||
+                    'https://www.inaturalist.org/observations/' + photo.observationId
+            };
+        }).filter(Boolean);
+
+        if (!photos.length) {
+            console.error('A galeria curada de "' + species + '" não possui fotografias válidas.');
+        }
+        return photos;
+    }
+
+    function findRepresentativePhotos(data, species, taxonId) {
         var distinctObservations = [];
         var additionalPhotos = [];
         (data.results || []).forEach(function (observation) {
-            if (!isEligibleObservation(observation, species)) {
+            if (!isEligibleObservation(observation, taxonId)) {
                 return;
             }
 
@@ -270,35 +314,86 @@
         };
     }
 
-    function requestGallery(species) {
-        var url = new URL('https://api.inaturalist.org/v1/observations');
-        url.search = new URLSearchParams({
-            taxon_name: species,
-            photos: 'true',
-            photo_license: 'cc0,cc-by,cc-by-sa',
-            quality_grade: 'research',
-            identifications: 'most_agree',
-            term_id: String(lifeStatusTermId),
-            term_value_id: String(aliveTermValueId),
-            captive: 'false',
-            order_by: 'votes',
-            order: 'desc',
-            per_page: '30'
-        }).toString();
-
-        return fetch(url.href, { headers: { Accept: 'application/json' } }).then(function (response) {
+    function requestJson(url) {
+        var request = requestQueue.then(function () {
+            var wait = Math.max(0, 1100 - (Date.now() - lastRequestAt));
+            return new Promise(function (resolve) {
+                global.setTimeout(resolve, wait);
+            });
+        }).then(function () {
+            lastRequestAt = Date.now();
+            return global.fetch(url, { headers: { Accept: 'application/json' } });
+        }).then(function (response) {
             if (!response.ok) {
                 throw new Error('A API do iNaturalist respondeu com HTTP ' + response.status + '.');
             }
             return response.json();
-        }).then(function (data) {
-            return findRepresentativePhotos(data, species);
+        });
+        requestQueue = request.then(function () {}, function () {});
+        return request;
+    }
+
+    function resolveTaxon(species) {
+        var key = makeCacheKey(species);
+        if (Object.prototype.hasOwnProperty.call(taxonPromises, key)) {
+            return taxonPromises[key];
+        }
+
+        var searchTerm = taxonSearchOverrides[key] || species;
+        var url = new URL('https://api.inaturalist.org/v1/taxa/autocomplete');
+        url.search = new URLSearchParams({
+            q: searchTerm,
+            per_page: '30'
+        }).toString();
+        var request = requestJson(url.href).then(function (data) {
+            var normalizedSearchTerm = searchTerm.trim().toLowerCase();
+            var taxon = (data.results || []).find(function (candidate) {
+                return candidate.is_active === true
+                    && (candidate.rank === 'species' || candidate.rank === 'subspecies')
+                    && String(candidate.matched_term || '').trim().toLowerCase() === normalizedSearchTerm;
+            });
+            if (!taxon || !Number.isInteger(Number(taxon.id)) || Number(taxon.id) < 1) {
+                throw new Error('Não foi possível confirmar o táxon de "' + species + '" no iNaturalist.');
+            }
+            return Number(taxon.id);
+        });
+        taxonPromises[key] = request.catch(function (error) {
+            delete taxonPromises[key];
+            throw error;
+        });
+        return taxonPromises[key];
+    }
+
+    function requestGallery(species) {
+        return resolveTaxon(species).then(function (taxonId) {
+            var url = new URL('https://api.inaturalist.org/v1/observations');
+            url.search = new URLSearchParams({
+                taxon_id: String(taxonId),
+                photos: 'true',
+                photo_license: 'cc0,cc-by,cc-by-sa',
+                quality_grade: 'research',
+                identifications: 'most_agree',
+                term_id: String(lifeStatusTermId),
+                term_value_id: String(aliveTermValueId),
+                captive: 'false',
+                order_by: 'votes',
+                order: 'desc',
+                per_page: '30'
+            }).toString();
+            return requestJson(url.href).then(function (data) {
+                return findRepresentativePhotos(data, species, taxonId);
+            });
         });
     }
 
     function getGallery(species) {
         if (isEmpty(species)) {
             return Promise.resolve(null);
+        }
+
+        var curated = curatedGallery(species);
+        if (curated !== null) {
+            return Promise.resolve(curated);
         }
 
         var key = makeCacheKey(species);
@@ -310,15 +405,7 @@
             return pendingRequests[key];
         }
 
-        var request = requestQueue.then(function () {
-            var wait = Math.max(0, 1100 - (Date.now() - lastRequestAt));
-            return new Promise(function (resolve) {
-                global.setTimeout(resolve, wait);
-            });
-        }).then(function () {
-            lastRequestAt = Date.now();
-            return requestGallery(species);
-        }).then(function (gallery) {
+        var request = requestGallery(species).then(function (gallery) {
             writeCache(key, gallery, gallery.length ? cacheDuration : emptyCacheDuration);
             return gallery;
         }).catch(function (error) {
@@ -330,7 +417,6 @@
         });
 
         pendingRequests[key] = request;
-        requestQueue = request.then(function () {}, function () {});
         return request;
     }
 
@@ -349,7 +435,7 @@
         container.appendChild(createElement('div', 'fauna-photo__placeholder', message));
     }
 
-    function renderGallerySlide(container, gallery, species, index, selectIndex) {
+    function renderGallerySlide(container, gallery, species, index, selectIndex, onPopupContentChange) {
         container.textContent = '';
         var photo = gallery[index];
         var galleryElement = createElement('div', 'fauna-gallery');
@@ -383,6 +469,14 @@
                 unavailable.appendChild(retryButton);
             }
             frame.appendChild(unavailable);
+            if (onPopupContentChange) {
+                onPopupContentChange();
+            }
+        }, { once: true });
+        image.addEventListener('load', function () {
+            if (onPopupContentChange) {
+                onPopupContentChange();
+            }
         }, { once: true });
         imageLink.href = photo.imageUrl;
         imageLink.target = '_blank';
@@ -473,13 +567,23 @@
         container.appendChild(galleryElement);
         container.appendChild(credits);
         image.src = photo.imageUrl;
+        if (onPopupContentChange) {
+            onPopupContentChange();
+        }
     }
 
-    function renderGallery(container, species) {
+    function renderGallery(container, species, popup) {
+        function updatePopupLayout() {
+            if (popup && popup.isOpen() && container.isConnected) {
+                popup.update();
+            }
+        }
+
         showPhotoFallback(container, species
             ? 'Buscando imagens ilustrativas verificadas...'
             : 'Fotografia ilustrativa indisponível para esta espécie.');
         if (isEmpty(species)) {
+            updatePopupLayout();
             return;
         }
 
@@ -489,12 +593,20 @@
             }
             if (!gallery || gallery.unavailable || !gallery.length) {
                 showPhotoFallback(container, 'Fotografia ilustrativa indisponível para esta espécie.');
+                updatePopupLayout();
                 return;
             }
 
             function selectIndex(index) {
                 var selectedIndex = (index + gallery.length) % gallery.length;
-                renderGallerySlide(container, gallery, species, selectedIndex, selectIndex);
+                renderGallerySlide(
+                    container,
+                    gallery,
+                    species,
+                    selectedIndex,
+                    selectIndex,
+                    updatePopupLayout
+                );
             }
             selectIndex(0);
         });
@@ -796,6 +908,7 @@
         var properties = feature.properties || {};
         var species = getSpecies(properties);
         var commonName = getCommonName(properties);
+        var viewportWidth = global.visualViewport ? global.visualViewport.width : global.innerWidth;
         var popup = createElement('div', 'fauna-occurrence-popup');
         var title = createElement('h3', 'map-popup__title', commonName || species || 'Ocorrência de fauna');
         popup.appendChild(title);
@@ -828,12 +941,18 @@
         actions.appendChild(detailsStatus);
         popup.appendChild(actions);
 
-        layer.bindPopup(popup, { maxWidth: 360, maxHeight: 450, autoPan: true });
+        layer.bindPopup(popup, {
+            maxWidth: Math.max(160, Math.min(360, viewportWidth - 110)),
+            maxHeight: 450,
+            autoPan: true,
+            autoPanPaddingTopLeft: [52, 64],
+            autoPanPaddingBottomRight: [16, 112]
+        });
         layer.on('popupopen', function (event) {
             var popupElement = event.popup.getElement();
             var photoContainer = popupElement && popupElement.querySelector('.fauna-photo--popup');
             if (photoContainer) {
-                renderGallery(photoContainer, species);
+                renderGallery(photoContainer, species, event.popup);
             }
         });
     }
