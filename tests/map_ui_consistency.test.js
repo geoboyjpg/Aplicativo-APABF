@@ -13,6 +13,9 @@ const MAP_PAGES = [
     'Zoneamento APABF/index.html',
     'Fiscalização/index.html'
 ];
+const ALL_MAP_PAGES = MAP_PAGES.concat([
+    'Ocorrencias de Fauna Registradas/index.html'
+]);
 
 test('interactive maps use the shared navbar implementation and stylesheet', function () {
     const sharedNavCss = fs.readFileSync(path.join(ROOT, 'nav.css'), 'utf8');
@@ -28,6 +31,22 @@ test('interactive maps use the shared navbar implementation and stylesheet', fun
         assert.match(html, /<link rel="stylesheet" href="\.\.\/nav\.css">/, relativePage);
         assert.ok(fs.existsSync(path.join(pageDirectory, '..', 'nav.js')), relativePage);
         assert.ok(fs.existsSync(path.join(pageDirectory, '..', 'nav.css')), relativePage);
+    });
+});
+
+test('all map pages use the shared responsive logo placement and sizing', function () {
+    const sharedMapCss = fs.readFileSync(path.join(ROOT, 'map-components.css'), 'utf8');
+
+    assert.match(sharedMapCss, /\.map-ui \.logos-container\s*\{[^}]*right:\s*20px;[^}]*bottom:\s*calc\(20px/s);
+    assert.match(sharedMapCss, /\.map-ui \.logos-container \.logo\s*\{[^}]*max-width:\s*140px;[^}]*max-height:\s*48px/s);
+    assert.match(sharedMapCss, /@media \(max-width: 600px\)[\s\S]*?\.map-ui \.logos-container\s*\{[^}]*bottom:\s*calc\(80px/);
+    assert.match(sharedMapCss, /\.map-ui \.logos-container\s*\{[^}]*pointer-events:\s*none;/s);
+
+    ALL_MAP_PAGES.forEach(function (relativePage) {
+        const html = fs.readFileSync(path.join(ROOT, relativePage), 'utf8');
+        assert.match(html, /href="\.\.\/map-components\.css"/, relativePage);
+        assert.match(html, /class="logos-container"[^>]*>[\s\S]*?class="logo"[\s\S]*?class="logo"/, relativePage);
+        assert.doesNotMatch(html, /\.logos-container\s*\{/, relativePage);
     });
 });
 

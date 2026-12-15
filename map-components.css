@@ -30,6 +30,23 @@
     color: var(--map-color-text);
 }
 
+.map-ui .logos-container {
+    position: fixed;
+    right: 20px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: 750;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+}
+
+.map-ui .logos-container .logo {
+    max-width: 140px;
+    max-height: 48px;
+    object-fit: contain;
+}
+
 .map-ui .map-popup {
     box-sizing: border-box;
     color: var(--map-color-text);
@@ -384,6 +401,17 @@
 }
 
 @media (max-width: 600px) {
+    .map-ui .logos-container {
+        right: 10px;
+        bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+        gap: 6px;
+    }
+
+    .map-ui .logos-container .logo {
+        max-width: 90px;
+        max-height: 34px;
+    }
+
     .map-ui .map-popup--modal {
         padding: var(--map-space-4);
     }
